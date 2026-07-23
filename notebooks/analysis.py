@@ -160,6 +160,7 @@ def _(dataloaders, device_selector, model, run_button, selected_test_set):
         dataset_name=selected_test_set,
         device=device_selector.value,
         verbose=True,
+        collect_predictions=True,
     )
     return (stats_eval,)
 
@@ -167,6 +168,21 @@ def _(dataloaders, device_selector, model, run_button, selected_test_set):
 @app.cell(hide_code=True)
 def _(stats_eval):
     {key: round(value, 3) for key, value in stats_eval.items()}
+    stats_eval = {f"test_set/{key}": value for key, value in evaluation.stats.items()}
+    outputs, labels = evaluation.logits, evaluation.labels
+    return labels, outputs, stats_eval
+
+
+@app.cell(hide_code=True)
+def _(labels, outputs, stats_eval):
+    preds = outputs.argmax(1)
+    confusion = confusion_matrix(labels.cpu(), preds.cpu())
+    mo.ui.tabs(
+        {
+            "Evaluation statistics": {k: round(v, 3) for k, v in stats_eval.items()},
+            "Confusion matrix": mo.mpl.interactive(plt.imshow(confusion, cmap="Reds").axes),
+        }
+    )
     return
 
 
