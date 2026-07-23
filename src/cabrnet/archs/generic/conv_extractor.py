@@ -442,3 +442,33 @@ class ConvExtractor(nn.Module):
             add_on._modules[key].load_state_dict(state_dict_for(state_dict, f"{module_path}.{key}"))
 
         return add_on, output_channels
+
+    @staticmethod
+    def infer_add_on_output_channels(layer: nn.Sequential | None, input_tensor: torch.Tensor | None) -> int | None:
+        r"""Infers the channel count produced by an add-on layer.
+
+        Args:
+            layer (Sequential, optional): Add-on layer to evaluate.
+            input_tensor (Tensor, optional): Dummy feature tensor passed to the add-on.
+
+        Returns:
+            Output channel count, or None when it cannot be inferred.
+
+        Raises:
+            ValueError: If the add-on output is not a four-dimensional feature tensor.
+        """
+        if input_tensor is None:
+            return None
+        if layer is None:
+            return input_tensor.size(1)
+        try:
+            output_tensor = layer(input_tensor)
+        except Exception as error:
+            logger.warning(f"Could not infer add-on output channels from the dummy feature tensor: {error}")
+            return None
+        if output_tensor.ndim != 4:
+            raise ValueError(
+                "Add-on output must be a four-dimensional feature tensor "
+                f"[batch, channels, height, width], got shape {tuple(output_tensor.shape)}."
+            )
+        return output_tensor.size(1)

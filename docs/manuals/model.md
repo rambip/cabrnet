@@ -76,7 +76,7 @@ Notes on the configuration of the backbone:
 - `arch`: By default, a backbone architecture from
  [torchvision.models.list_models()](https://pytorch.org/vision/main/generated/torchvision.models.list_models.html).
  When `module` is provided, it is the name of a class in that Python module instead (see below).
-- `module`: Optional importable Python module providing a custom `torch.nn.Module` (see below).
+- `module`: Optional importable Python module providing a custom `torch.nn.Module` (see below)
 - `weights`: The backbone parameters can be either initialized:
     - randomly (`null` keyword).
     - by providing the path to an existing state dictionary or trained model.
@@ -106,6 +106,7 @@ using the `add_on` keyword. In this case, each layer is identified by a layer na
 
 - `type`: Supported layer types can be found in [torch.nn](https://pytorch.org/docs/stable/nn.html).
 - `params`: An optional field that contains the information necessary to build the layer.
+
 
 CaBRNet also supports the (optional) use of special function for the initialization of the add-on layers,
 through the `init_mode` keyword:
@@ -138,7 +139,7 @@ extractor:
 ```
 
 Notice that you can pass a `.pth` file to load the backbone model weights. This can be either the backbone state dict
-or a trained CaBRNet checkpoint; in the latter case, CaBRNet selects `extractor.convnet` automatically (same for add-ons).
+or a trained CaBRNet checkpoint; in the latter case, CaBRNet selects `extractor.convnet` automatically (same for addons).
 
 You can also load the weights from the app CLI using the `--load-weights` command.
 

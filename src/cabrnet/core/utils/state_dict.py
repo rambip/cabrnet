@@ -80,7 +80,6 @@ def state_dict_key_with_matching_shape(
             return candidate_key
     return None
 
-
 def remap_state_dict_entry(
     state_dict: MutableMapping[str, Any],
     target_state_dict: Mapping[str, Any],
