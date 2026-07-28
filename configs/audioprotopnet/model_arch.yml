@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=../model-schema.json
+top_arch:
+  module: cabrnet.archs.audioprotopnet.model
+  name: AudioProtoPNet
+
+extractor:
+  backbone:
+    arch: convnext_base
+    layer: features
+    in_channels: 1
+    weights: "" # the backbone will be loaded using the `load_state_dict` method, from the HF weights.
+  add_on:
+    upsample:
+      type: Upsample
+      params:
+        scale_factor: 2
+        mode: bilinear
+similarity:
+  name: AudioProtoPNetCosineSimilarity
+  params:
+    non_negative: true
+
+classifier:
+  module: cabrnet.archs.protopnet.decision
+  name: ProtoPNetClassifier
+  params:
+    num_classes: 9736
+    num_proto_per_class: 5
+    num_features: 1024
+    proto_init_mode: UNIFORM
+    compatibility_mode: true

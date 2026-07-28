@@ -3,10 +3,21 @@ from argparse import ArgumentParser, RawTextHelpFormatter
 from importlib.metadata import packages_distributions
 from pathlib import Path
 
-if "zenodo_get" not in packages_distributions():
+INSTALLED_PACKAGES = packages_distributions()
+
+if "zenodo_get" not in INSTALLED_PACKAGES:
     raise ImportError("Model downloads require `uv sync --extra models`.")
 
 FILE_LIST = [
+    {
+        "identifier": "audioprotopnet_5_birdset_xcl",
+        "description": "AudioProtoPNet-5 pretrained on BirdSet XCL",
+        "type": "huggingface_safetensors",
+        "repo_id": "DBD-research-group/AudioProtoPNet-5-BirdSet-XCL",
+        "file": "model.safetensors",
+        "dir": "trained_models/audioprotopnet_5_birdset_xcl",
+        "output": "model_state.pth",
+    },
     {
         "identifier": "resnet50_inat",
         "description": "ResNet50 pretrained on INaturalist dataset",
@@ -93,6 +104,7 @@ def show_file_list() -> str:
 
     Returns:
         List of files to download.
+
     """
     res = ""
     for entry in FILE_LIST:
@@ -106,6 +118,7 @@ def create_parser() -> ArgumentParser:
 
     Returns:
         Parser containing all the arguments.
+
     """
     parser = ArgumentParser(description="Download pretrained models", formatter_class=RawTextHelpFormatter)
     parser.add_argument(
@@ -143,6 +156,20 @@ def main() -> None:
             if entry["file"].endswith(".zip"):
                 with zipfile.ZipFile(filepath, "r") as zip_ref:
                     zip_ref.extractall(target_path)
+        elif entry["type"] == "huggingface_safetensors":
+            import torch
+
+            if not {"huggingface_hub", "safetensors"}.issubset(INSTALLED_PACKAGES):
+                raise ImportError("Hugging Face model downloads require `uv sync --extra models`.")
+
+            from huggingface_hub import hf_hub_download
+            from safetensors.torch import load_file
+
+            filepath = hf_hub_download(repo_id=entry["repo_id"], filename=entry["file"])
+            target_path = Path(target_path)
+            target_path.mkdir(parents=True, exist_ok=True)
+            output_path = target_path / entry["output"]
+            torch.save(load_file(filepath, device="cpu"), output_path)
 
 
 if __name__ == "__main__":

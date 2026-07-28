@@ -5,7 +5,7 @@ import importlib
 import random
 import shutil
 import time
-from collections.abc import Mapping, Sized
+from collections.abc import Collection, Mapping, Sized
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, NamedTuple
 
@@ -122,6 +122,32 @@ class EvaluationResult(NamedTuple):
             Number of collected predictions, or zero when predictions were not collected.
         """
         return 0 if self.labels is None else len(self.labels)
+
+
+def _prototype_membership(labels: Tensor, num_classes: int, prototype_class_map: np.ndarray) -> Tensor:
+    r"""Return whether each sample has at least one class associated with each prototype.
+
+    This logic is used for multilabel projection.
+
+    Args:
+        labels (Tensor): Scalar or multi-label targets for one batch.
+        num_classes (int): Number of output classes.
+        prototype_class_map (ndarray): Prototype-to-class membership matrix.
+
+    Returns:
+        Boolean sample-to-prototype membership matrix.
+    """
+    if labels.ndim == 1:
+        class_membership = torch.nn.functional.one_hot(labels.to(torch.long), num_classes=num_classes)
+    elif labels.ndim == 2 and labels.shape[1] == num_classes:
+        class_membership = labels > 0
+    else:
+        raise ValueError(
+            f"Expected scalar targets shaped (batch,) or multi-label targets shaped (batch, {num_classes}), "
+            f"got {tuple(labels.shape)}."
+        )
+    class_map = torch.as_tensor(prototype_class_map, device=labels.device, dtype=torch.int64)
+    return (class_membership.to(torch.int64) @ class_map.T) > 0
 
 
 class CaBRNet(nn.Module):
@@ -244,6 +270,26 @@ class CaBRNet(nn.Module):
         """
         x = self.features(x, **kwargs)
         return self.classifier.similarities(x, **kwargs)
+
+    def similarity_for_prototype(self, x: Tensor, proto_idx: int, **kwargs) -> Tensor:
+        r"""Return the spatial similarity map for one prototype without evaluating the others.
+
+        Args:
+            x (Tensor): Input batch.
+            proto_idx (int): Index of the requested prototype.
+
+        Returns:
+            Similarity tensor shaped ``(batch, 1, height, width)``.
+
+        Returns:
+        Raises:
+            IndexError: If ``proto_idx`` does not identify a prototype in this model.
+        """
+        if not 0 <= proto_idx < self.num_prototypes:
+            raise IndexError(f"Prototype index {proto_idx} is outside [0, {self.num_prototypes}).")
+        features = self.features(x, **kwargs)
+        prototype = self.classifier.prototypes[proto_idx : proto_idx + 1]
+        return self.classifier.similarity_layer.similarities(features, prototype)
 
     def distances(self, x: Tensor, **kwargs) -> Tensor:
         r"""Returns pairwise distances between each feature vector and each prototype.
@@ -1158,16 +1204,13 @@ class CaBRNet(nn.Module):
         self.eval()
         self.to(device)
 
-        # Mapping between classes and prototypes
         proto_class_map = self.classifier.prototype_class_mapping
         class_mapping = {
             c: [int(proto_idx) for proto_idx in np.nonzero(proto_class_map[:, c])[0]]
             for c in range(self.classifier.num_classes)
         }
-
-        # Sanity check to ensure that each class is associated with at least one prototype
         for class_idx in range(self.classifier.num_classes):
-            if class_idx not in class_mapping:
+            if not class_mapping[class_idx]:
                 logger.error(f"Inaccessible class {class_idx}!")
 
         # Show progress on progress bar if needed
@@ -1199,8 +1242,12 @@ class CaBRNet(nn.Module):
             if not self._compatibility_mode
             else torch.zeros_like(self.classifier.prototypes)
         )
+        dataloader_indices = None
+        batch_size = 1 if dataloader.batch_size is None else dataloader.batch_size
         with torch.no_grad():
             for batch_idx, (xs, ys) in data_iter:
+                if dataloader_indices is None:
+                    dataloader_indices = get_dataloader_indices(dataloader)
                 # Map to device and perform inference
                 xs = xs.to(device)  # type: ignore
                 feats = self.features(xs)  # Shape N x D x H x W
@@ -1208,15 +1255,16 @@ class CaBRNet(nn.Module):
 
                 similarities = self.classifier.similarities(feats)  # Shape (N, P, H, W)
                 best_score, best_score_loc = torch.max(similarities.flatten(start_dim=2), dim=2)
+                memberships = _prototype_membership(ys, self.classifier.num_classes, proto_class_map)
 
-                for img_idx, label in enumerate(ys):
-                    # Some architectures simply ignore the class index
-                    class_idx = label.item() if self.classifier.num_classes > 1 else 0
+                for img_idx in range(len(ys)):
+                    relevant_prototypes = torch.where(memberships[img_idx])[0].tolist()
+                    if not relevant_prototypes:
+                        continue
 
                     if duplicate_strategy == "GREEDY":
                         # For each relevant prototype, recover all (h, w, s) such that s is greater
                         # than the current score, in decreasing order
-                        relevant_prototypes = class_mapping[class_idx]
                         candidates = {
                             proto_idx: sorted(
                                 [
@@ -1268,15 +1316,15 @@ class CaBRNet(nn.Module):
                                 int(best_score_loc[img_idx, proto_idx].item() // W),
                                 int(best_score_loc[img_idx, proto_idx].item() % W),
                             )
-                            for proto_idx in class_mapping[class_idx]
+                            for proto_idx in relevant_prototypes
                             if best_score[img_idx, proto_idx] > projection_info[proto_idx]["score"]
                         ]
 
                     for proto_idx, h, w in prototype_updates:
-                        batch_size = 1 if dataloader.batch_size is None else dataloader.batch_size
                         sample_position = batch_idx * batch_size + img_idx
+                        assert dataloader_indices is not None
                         projection_info[proto_idx] = {
-                            "img_idx": int(get_dataloader_indices(dataloader)[sample_position]),
+                            "img_idx": int(dataloader_indices[sample_position]),
                             "h": h,
                             "w": w,
                             "score": similarities[img_idx, proto_idx, h, w].item(),
@@ -1334,6 +1382,7 @@ class CaBRNet(nn.Module):
         device: str | torch.device = "cuda:0",
         verbose: bool = False,
         tqdm_position: int = 0,
+        class_indices: Collection[int] | None = None,
     ) -> None:
         r"""Shows prototypes based on projection info.
 
@@ -1345,6 +1394,8 @@ class CaBRNet(nn.Module):
             device (str | device, optional): Hardware device. Default: cuda:0.
             verbose (bool, optional): Display progress bar. Default: 0.
             tqdm_position (int, optional): Position of the progress bar. Default: 0.
+            class_indices (Collection[int] | None, optional): Only extract prototypes
+                associated with one of these output classes. Default: None.
         """
         logger.info("Extracting prototype visualization")
         # Create destination directory if necessary
@@ -1361,6 +1412,20 @@ class CaBRNet(nn.Module):
                 pass
 
         proto_count = {}
+        selected_class_indices = None if class_indices is None else set(class_indices)
+        if selected_class_indices is not None:
+            invalid_indices = [idx for idx in selected_class_indices if not 0 <= idx < self.classifier.num_classes]
+            if invalid_indices:
+                raise ValueError(
+                    f"Class indices must be in [0, {self.classifier.num_classes}), got {sorted(invalid_indices)}."
+                )
+            prototype_class_mapping = self.prototype_class_mapping
+
+            projection_info = [
+                proto_info
+                for proto_info in projection_info
+                if np.any(prototype_class_mapping[proto_info["proto_idx"], list(selected_class_indices)])
+            ]
 
         # Show progress on progress bar if needed
         data_iter = tqdm(
@@ -1375,6 +1440,9 @@ class CaBRNet(nn.Module):
             proto_idx = proto_info["proto_idx"]
             if not self.classifier.prototype_is_active(proto_idx):
                 # Skip pruned prototype
+                continue
+            if proto_info["img_idx"] < 0:
+                logger.debug(f"Skipping prototype {proto_idx}: it has no projection sample.")
                 continue
             raw_sample = raw_dataset[int(proto_info["img_idx"])][0]
             h, w = proto_info["h"], proto_info["w"]
@@ -1409,6 +1477,7 @@ class CaBRNet(nn.Module):
         device: str | torch.device = "cuda:0",
         exist_ok: bool = False,
         disable_rendering: bool = False,
+        target: int | None = None,
         **kwargs,
     ) -> list[tuple[int, float, bool]]:
         r"""Explains the decision for a particular image.
@@ -1423,6 +1492,7 @@ class CaBRNet(nn.Module):
             device (str | device, optional): Hardware device. Default: cuda:0.
             exist_ok (bool, optional): Silently overwrites existing explanation (if any). Default: False.
             disable_rendering (bool, optional): When True, no visual explanation is generated. Default: False.
+            target (int | None, optional): Output class to explain. Default: None.
 
         Returns:
             List of most relevant prototypes for the decision, where each entry is in the form
@@ -1446,3 +1516,10 @@ class CaBRNet(nn.Module):
             output_format (str, optional): Output file format. Default: pdf.
         """
         raise NotImplementedError
+
+    def check_analysis_support(self, analysis: str) -> None:
+        r"""Raises ``NotImplementedError`` when an analysis is unsupported.
+
+        Args:
+            analysis (str): Analysis mode to validate.
+        """

@@ -1,0 +1,149 @@
+# adapted from https://huggingface.co/DBD-research-group/AudioProtoPNet-5-BirdSet-XCL/blob/main/processing_protonet.py
+# and https://huggingface.co/DBD-research-group/AudioProtoPNet-5-BirdSet-XCL/blob/main/preprocessor_config.json
+train_set:
+  module: cabrnet.datasets.birdset
+  name: BirdSetSpectroDataset
+  params:
+    root: "data/BirdSet"
+    subset: ["hsn_train", "uhh_train"]
+    n_fft: 2048
+    hop_time: 0.008 # 256 / 32000
+    width: 626 # int(5 * 32000 / 256) + 1
+
+    transform:
+      # birdset hands a bare (F, T) spectrogram; add the batch dim so the
+      # batch-first transforms run on B=1. A trailing Squeeze removes it again
+      # so the default collate stacks samples normally.
+      unsqueeze:
+        module: cabrnet.core.audio.spectrogram
+        type: Unsqueeze
+
+      spectrogram_image:
+        module: cabrnet.core.audio.spectrogram
+        type: SpectrogramImage
+        params:
+          n_fft: 2048
+          sample_rate: 32000
+          n_bands: 256
+          frequency_scale: "mel"
+          top_db: 80
+
+      unsqueeze_channel:
+        module: cabrnet.core.audio.spectrogram
+        type: UnsqueezeChannel
+        params:
+          size: 1
+
+      # Normalize (AudioProtoPNet's own stats, from its HF preprocessor_config.json)
+      normalize:
+        type: Normalize
+        params:
+          mean: -13.369
+          std: 13.162
+
+      squeeze:
+        module: cabrnet.core.audio.spectrogram
+        type: Squeeze
+
+  num_workers: 2
+  batch_size: 4
+  shuffle: True
+
+projection_set:
+  module: cabrnet.datasets.birdset
+  name: BirdSetSpectroDataset
+  params:
+    root: "data/BirdSet"
+    subset: ["hsn_train", "uhh_train"]
+    n_fft: 2048
+    hop_time: 0.008
+    width: 626
+
+    transform:
+      unsqueeze:
+        module: cabrnet.core.audio.spectrogram
+        type: Unsqueeze
+
+      spectrogram_image:
+        module: cabrnet.core.audio.spectrogram
+        type: SpectrogramImage
+        params:
+          n_fft: 2048
+          sample_rate: 32000
+          n_bands: 256
+          frequency_scale: "mel"
+          top_db: 80
+
+      unsqueeze_channel:
+        module: cabrnet.core.audio.spectrogram
+        type: UnsqueezeChannel
+        params:
+          size: 1
+
+      normalize:
+        type: Normalize
+        params:
+          mean: -13.369
+          std: 13.162
+
+      squeeze:
+        module: cabrnet.core.audio.spectrogram
+        type: Squeeze
+
+  num_workers: 2
+  batch_size: 4
+  shuffle: False
+
+
+_birdset_params: &birdset_params
+  root: "data/BirdSet"
+  n_fft: 2048
+  hop_time: 0.008
+  width: 626
+  transform:
+    unsqueeze:
+      module: cabrnet.core.audio.spectrogram
+      type: Unsqueeze
+    spectrogram_image:
+      module: cabrnet.core.audio.spectrogram
+      type: SpectrogramImage
+      params:
+        n_fft: 2048
+        sample_rate: 32000
+        n_bands: 256
+        frequency_scale: "mel"
+        top_db: 80
+    unsqueeze_channel:
+      module: cabrnet.core.audio.spectrogram
+      type: UnsqueezeChannel
+      params:
+        size: 1
+    normalize:
+      type: Normalize
+      params:
+        mean: -13.369
+        std: 13.162
+    squeeze:
+      module: cabrnet.core.audio.spectrogram
+      type: Squeeze
+
+test_sets:
+  hsn:
+    module: cabrnet.datasets.birdset
+    name: BirdSetSpectroDataset
+    params:
+      <<: *birdset_params
+      subset: hsn_test
+    num_workers: 2
+    batch_size: 4
+    shuffle: false
+
+  uhh:
+    module: cabrnet.datasets.birdset
+    name: BirdSetSpectroDataset
+    params:
+      <<: *birdset_params
+      subset: uhh_test
+    num_workers: 2
+    batch_size: 4
+    shuffle: false

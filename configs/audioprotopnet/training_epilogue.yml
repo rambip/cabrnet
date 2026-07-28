@@ -1,0 +1,11 @@
+param_groups:
+  main: {}
+
+optimizers:
+  main:
+    type: Adam
+    groups:
+      main:
+        lr: 0.001
+
+num_epochs: 0

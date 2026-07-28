@@ -166,22 +166,28 @@ def attribute_prototypes(
     model.eval()
     model.to(device)
     input_tensor = input_tensor.to(device)
+    if isinstance(post_augmentation_transform, nn.Module):
+        post_augmentation_transform = post_augmentation_transform.to(device)
+    augmentors = [augmentor.to(device) for augmentor in augmentors]
     input_tensor_transformed = post_augmentation_transform(input_tensor)
 
+    def similarity_fn(inputs: Tensor) -> Tensor:
+        return model.similarity_for_prototype(inputs, proto_idx)
+
     with torch.no_grad():
-        sim_map = model.similarities(input_tensor_transformed)[0, proto_idx].cpu().numpy()
+        sim_map = similarity_fn(input_tensor_transformed)[0, 0].cpu().numpy()
 
     positions = _resolve_positions(sim_map, location, similarity_threshold)
 
     # Build attributor — each algorithm wraps a different target function/model
     if algorithm == "saliency":
-        attributor = Saliency(model.similarities)
+        attributor = Saliency(similarity_fn)
     elif algorithm == "ig":
-        attributor = IntegratedGradients(model.similarities)
+        attributor = IntegratedGradients(similarity_fn)
     elif algorithm == "prp":
         attributor = LRP(model)
     else:  # randgrad
-        attributor = RandGrad(model.similarities)
+        attributor = RandGrad(similarity_fn)
 
     augmented_imgs = apply_augmentors(input_tensor, augmentors)
     attribution_inputs = post_augmentation_transform(augmented_imgs)
@@ -192,8 +198,12 @@ def attribute_prototypes(
     grads = np.zeros_like(input_tensor_transformed[0].detach().cpu().numpy())
     for (h, w), weight in zip(positions, weights):
         model.zero_grad()
+        attribution_proto_idx = proto_idx if algorithm == "prp" else 0
         attributions = torch.stack(
-            [attributor.attribute(x.unsqueeze(0), target=(proto_idx, h, w)).squeeze(0) for x in attribution_inputs]
+            [
+                attributor.attribute(x.unsqueeze(0), target=(attribution_proto_idx, h, w)).squeeze(0)
+                for x in attribution_inputs
+            ]
         ).mean(0)
         grads += weight * attributions.detach().cpu().numpy()
         if algorithm == "prp":

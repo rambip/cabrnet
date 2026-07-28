@@ -1,0 +1,16 @@
+module: cabrnet.core.audio.spectrogram_depictor
+type: SpectroAudioDepictor
+
+attribution:
+  type: saliency
+  params:
+    color: pink
+    num_samples: 16
+    noise_ratio: 0.1
+    bank_size: 256
+
+audio:
+  params:
+    quantile: 0.98
+    blur_kernel: 3
+    blur_sigma: 1.0

@@ -1,0 +1,16 @@
+module: cabrnet.core.audio.spectrogram_depictor
+type: SpectrogramDepictor
+
+attribution:
+  type: saliency
+  params:
+    color: pink
+    num_samples: 16
+    noise_ratio: 0.1
+    bank_size: 256
+    gaussian_ksize: 0
+
+view:
+  type: heatmap
+  params:
+    overlay: true

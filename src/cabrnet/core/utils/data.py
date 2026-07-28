@@ -5,15 +5,16 @@ import copy
 import importlib
 import os
 import random
-from collections.abc import Sized
+from collections.abc import Callable, Sized
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, NamedTuple
 
 import numpy as np
 import torch
 import torchvision.transforms
 from loguru import logger
 from torch.utils.data import DataLoader, Dataset, Sampler
+from torchvision.datasets import ImageFolder
 
 from cabrnet.core.utils.parser import load_config
 from cabrnet.core.utils.transform import TRANSFORM_FIELDS, load_transform
@@ -36,6 +37,89 @@ def concat_collate(data: list[tuple]) -> tuple[torch.Tensor, torch.Tensor]:
 
 SUPPORTED_COLLATE_FUNCTIONS = {"concat_collate": concat_collate}
 DATA_ROOT_VARENV = "CABRNET_DATA_ROOT"
+
+
+class SampleMetadata(NamedTuple):
+    r"""Metadata needed to select and render a dataset sample.
+
+    Attributes:
+        target_indices: All positive output-class indices for the sample.
+        source_path: Original file path when the dataset exposes one.
+    """
+
+    target_indices: tuple[int, ...]
+    source_path: Path | None
+
+
+def get_samples_metadata(dataset: Dataset) -> list[SampleMetadata]:
+    r"""Return selection metadata for a supported dataset.
+
+    Multi-label datasets return every positive class index for each sample. This
+    lets callers group samples by class without treating a multi-hot target as a
+    scalar label.
+
+    Args:
+        dataset (Dataset): Dataset whose samples should be described.
+
+    Returns:
+        Metadata for every sample in the dataset.
+    """
+    if isinstance(dataset, ImageFolder):
+        return [SampleMetadata((int(target_index),), Path(path)) for path, target_index in dataset.samples]
+
+    try:
+        from cabrnet.datasets.birdset import BirdSetSpectroDataset
+    except ImportError:
+        pass
+    else:
+        if isinstance(dataset, BirdSetSpectroDataset):
+            return dataset.get_samples_metadata()
+    raise TypeError(
+        f"Sample metadata is supported for ImageFolder and BirdSetSpectroDataset, got {type(dataset).__name__}."
+    )
+
+
+def is_multilabel_dataset(dataset: Dataset) -> bool:
+    r"""Return whether a supported dataset has multi-label targets.
+
+    Args:
+        dataset (Dataset): Dataset to inspect.
+
+    Returns:
+        Whether the dataset returns multi-label targets.
+    """
+    if isinstance(dataset, ImageFolder):
+        return False
+
+    try:
+        from cabrnet.datasets.birdset import BirdSetSpectroDataset
+    except ImportError:
+        pass
+    else:
+        if isinstance(dataset, BirdSetSpectroDataset):
+            return True
+    raise TypeError(
+        f"Multi-label detection is supported for ImageFolder and BirdSetSpectroDataset, got {type(dataset).__name__}."
+    )
+
+
+def get_declared_class_indices(dataset: Dataset) -> list[int]:
+    r"""Return the stable class vocabulary declared by a supported dataset.
+
+    Args:
+        dataset (Dataset): Dataset whose declared vocabulary should be returned.
+
+    Returns:
+        Declared output-class indices.
+    """
+    try:
+        from cabrnet.datasets.birdset import BirdSetSpectroDataset
+    except ImportError:
+        pass
+    else:
+        if isinstance(dataset, BirdSetSpectroDataset):
+            return BirdSetSpectroDataset.get_declared_class_indices(dataset.subset)
+    raise TypeError(f"Declared classes are supported for BirdSetSpectroDataset, got {type(dataset).__name__}.")
 
 
 # Dataset roles that can be declared either as a single legacy entry or as a named collection.
@@ -221,9 +305,7 @@ class DatasetManager:
 
         # Legacy configurations expose one ``test_set``. New configurations
         # may provide a named ``test_sets`` collection instead.
-        mandatory_sets = ["train_set", "projection_set"]
-        if not has_test_collection:
-            mandatory_sets.append("test_set")
+        mandatory_sets = [] if has_test_collection else ["test_set"]
         for dataset_name in mandatory_sets:
             if dataset_name not in config:
                 logger.error(f"Missing configuration for {dataset_name}.")
@@ -266,11 +348,17 @@ class DatasetManager:
 
             # Load dataset
             module = importlib.import_module(dconfig["module"])
-            dataset["dataset"] = getattr(module, dconfig["name"])(**params)
+            try:
+                dataset["dataset"] = getattr(module, dconfig["name"])(**params)
+            except FileNotFoundError as error:
+                raise FileNotFoundError(f"Could not load configured dataset '{dataset_name}'. {error}") from error
             if "transform" in params:
                 # Remove image preprocessing to recover raw images
                 params["transform"] = None
-            dataset["raw_dataset"] = getattr(module, dconfig["name"])(**params)
+            try:
+                dataset["raw_dataset"] = getattr(module, dconfig["name"])(**params)
+            except FileNotFoundError as error:
+                raise FileNotFoundError(f"Could not load configured dataset '{dataset_name}'. {error}") from error
             if load_segmentation:
                 try:
                     params["root"] += "_seg"
@@ -477,3 +565,94 @@ class DatasetManager:
         ops = torchvision.transforms.Compose(ops) if isinstance(ops, list) else ops
         logger.debug(f"Transform function for dataset {dataset}: {ops}")
         return ops
+
+    @staticmethod
+    def get_dataset_transform_stage(
+        config: Path | dict[str, Any],
+        dataset: str,
+        stage: str,
+        keyword: str = "transform",
+    ) -> Callable:
+        r"""Returns one named transform stage from a dataset configuration.
+
+        Args:
+            config (Path | dict[str, Any]): Dataset configuration.
+            dataset (str): Dataset section to inspect.
+            stage (str): Name of the requested transform stage.
+            keyword (str, optional): Parameter key containing the transform mapping. Default: transform.
+
+        Returns:
+            Built transform stage.
+
+        Raises:
+            ValueError: If the dataset, transform mapping, or requested stage is missing.
+        """
+        if isinstance(config, Path):
+            config = load_config(config)
+        config = flatten_dataset_collections(config)
+        if dataset not in config:
+            raise ValueError(f"Missing configuration for dataset {dataset}.")
+        try:
+            transform_config = config[dataset]["params"][keyword]
+        except KeyError as error:
+            raise ValueError(f"Dataset {dataset} does not define params.{keyword}.") from error
+        if not isinstance(transform_config, dict):
+            raise TypeError(f"Dataset {dataset} params.{keyword} must be a named mapping of transform stages.")
+        if stage not in transform_config:
+            raise ValueError(f"Dataset {dataset} params.{keyword} does not define a '{stage}' stage.")
+        return load_transform(transform_config[stage])
+
+    @staticmethod
+    def get_dataset_transform_stages(
+        config: Path | dict[str, Any],
+        dataset: str,
+        first_stage: str,
+        last_stage: str,
+        keyword: str = "transform",
+    ) -> Callable:
+        r"""Build an inclusive range of named transform stages from a dataset configuration.
+
+        Args:
+            config (Path | dict[str, Any]): Dataset configuration.
+            dataset (str): Dataset section to inspect.
+            first_stage (str): First included transform stage.
+            last_stage (str): Last included transform stage.
+            keyword (str, optional): Parameter key containing the transform mapping. Default: transform.
+
+        Returns:
+            Composed transform for the requested inclusive stage range.
+
+        Raises:
+            ValueError: If a requested stage is missing or appears after the final stage.
+        """
+        if isinstance(config, Path):
+            config = load_config(config)
+        config = flatten_dataset_collections(config)
+        if dataset not in config:
+            raise ValueError(f"Missing configuration for dataset {dataset}.")
+        try:
+            transform_config = config[dataset]["params"][keyword]
+        except KeyError as error:
+            raise ValueError(f"Dataset {dataset} does not define params.{keyword}.") from error
+        if not isinstance(transform_config, dict):
+            raise TypeError(f"Dataset {dataset} params.{keyword} must be a named mapping of transform stages.")
+
+        stage_names = list(transform_config)
+        try:
+            first_index = stage_names.index(first_stage)
+            last_index = stage_names.index(last_stage)
+        except ValueError as error:
+            raise ValueError(
+                f"Dataset {dataset} params.{keyword} must define '{first_stage}' and '{last_stage}' stages."
+            ) from error
+        if first_index > last_index:
+            raise ValueError(
+                f"Transform stage '{first_stage}' must occur before or match '{last_stage}' in dataset {dataset}."
+            )
+
+        transform = load_transform(list(transform_config.values())[first_index : last_index + 1])
+        if not isinstance(transform, list):
+            return transform
+        if all(isinstance(stage, torch.nn.Module) for stage in transform):
+            return torch.nn.Sequential(*transform)
+        return torchvision.transforms.Compose(transform)

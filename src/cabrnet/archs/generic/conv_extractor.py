@@ -169,6 +169,63 @@ def _output_channels_for(layer: nn.Module, input_channels: int | None, module_na
     return None
 
 
+def set_input_channels(model: nn.Module, input_channels: int) -> None:
+    r"""Configures the first convolution of an image backbone.
+
+    Args:
+        model (Module): Backbone to modify.
+        input_channels (int): Required input-channel count.
+    """
+    if input_channels < 1:
+        raise ValueError(f"input_channels must be positive, got {input_channels}.")
+
+    for parent in model.modules():
+        for name, layer in parent.named_children():
+            if not isinstance(layer, nn.Conv2d):
+                continue
+            if layer.in_channels == input_channels:
+                return
+            if layer.groups != 1:
+                raise ValueError("Cannot change the input channels of a grouped backbone stem.")
+            kernel_size = _as_2d_size(layer.kernel_size, "kernel_size")
+            stride = _as_2d_size(layer.stride, "stride")
+            padding = _as_2d_size(layer.padding, "padding") if not isinstance(layer.padding, str) else layer.padding
+            dilation = _as_2d_size(layer.dilation, "dilation")
+            replacement = nn.Conv2d(
+                input_channels,
+                layer.out_channels,
+                kernel_size,
+                stride,
+                padding,
+                dilation,
+                layer.groups,
+                layer.bias is not None,
+                layer.padding_mode,
+                device=layer.weight.device,
+                dtype=layer.weight.dtype,
+            )
+            parent.add_module(name, replacement)
+            return
+    raise ValueError("Backbone has no Conv2d layer to configure for input channels.")
+
+
+def _as_2d_size(value: int | tuple[int, ...], name: str) -> int | tuple[int, int]:
+    """Validates a Conv2d dimension exposed by PyTorch as a variadic tuple.
+
+    Args:
+        value (int | tuple[int, ...]): Dimension value.
+        name (str): Conv2d parameter name.
+
+    Returns:
+        Validated scalar or two-dimensional size.
+    """
+    if isinstance(value, int):
+        return value
+    if len(value) != 2:
+        raise ValueError(f"Conv2d {name} must contain two dimensions, got {value}.")
+    return value[0], value[1]
+
+
 class ConvExtractor(nn.Module):
     r"""Class representing the feature extractor.
 
@@ -218,6 +275,7 @@ class ConvExtractor(nn.Module):
         module_name = backbone_config.get("module")
         arch_params = backbone_config.get("params", {})
         weights = _normalize_optional_weights(backbone_config["weights"], "backbone configuration")
+        input_channels = backbone_config.get("in_channels", 3)
 
         if module_name:
             _validate_custom_weights(weights, "backbones")
@@ -267,6 +325,8 @@ class ConvExtractor(nn.Module):
             model = model_constructor(**arch_params)
         else:
             raise ValueError(f"Cannot load weights {weights} for model of type {arch}. Possible typo or missing file.")
+
+        set_input_channels(model, input_channels)
 
         # Backbone post-processing (if any)
         for op, op_config in backbone_config.get("postprocess", {}).items():
@@ -333,7 +393,7 @@ class ConvExtractor(nn.Module):
         # Dummy inference to recover feature shapes and build add-on layers
         self.convnet.eval()
         try:
-            output_tensors: dict[str, torch.Tensor] | None = self.convnet(torch.zeros((1, 3, 224, 224)))
+            output_tensors: dict[str, torch.Tensor] | None = self.convnet(torch.zeros((1, input_channels, 224, 224)))
         except Exception as error:
             logger.warning(f"Could not infer feature shapes from the backbone dummy tensor: {error}")
             output_tensors = None

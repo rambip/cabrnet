@@ -1,9 +1,8 @@
 from abc import ABC, abstractmethod
 
 import torch
-import torch.nn as nn
 from loguru import logger
-from torch import Tensor
+from torch import Tensor, nn
 
 
 class SimilarityLayer(nn.Module, ABC):
@@ -361,7 +360,6 @@ class ProtoTreeSimilarity(SquaredEuclideanDistance, ExpDistance):
         r"""Initializes a ProtoTreeSimilarity layer.
 
         Args:
-
             log_probabilities (bool, optional): If True, returns similarity scores as log of probabilities.
                 Default: False.
             stability_factor (float, optional): Stability factor. Default: 1e-14.
@@ -372,14 +370,20 @@ class ProtoTreeSimilarity(SquaredEuclideanDistance, ExpDistance):
 class CosineSimilarity(SimilarityLayer):
     r"""Layer for computing similarity scores based on the cosine distance between the two vectors."""
 
-    def __init__(self, stability_factor: float = 1e-8, **kwargs) -> None:
+    def __init__(
+        self, stability_factor: float = 1e-8, non_negative: bool = False, relu_on_cos: bool | None = None, **kwargs
+    ) -> None:
         r"""Initializes a CosineSimilarity layer.
 
         Args:
             stability_factor (float, optional): Stability factor. Default: 1e-8.
+            non_negative (bool, optional): Clamp negative cosine similarities to zero. Default: False.
+            relu_on_cos (bool | None, optional): Deprecated alias for ``non_negative``. Default: None.
+
         """
         super().__init__(**kwargs)
         self.stability_factor = stability_factor
+        self.non_negative = non_negative if relu_on_cos is None else relu_on_cos
 
     def distances(self, features: Tensor, prototypes: Tensor, **kwargs) -> Tensor:
         r"""Computes pairwise cosine distance between a tensor of features and a tensor of prototypes.
@@ -396,6 +400,8 @@ class CosineSimilarity(SimilarityLayer):
         f_norm = torch.linalg.vector_norm(features, dim=1, keepdim=True)  # Shape (N, 1, H, W)
         p_norm = torch.linalg.vector_norm(prototypes, dim=1, keepdim=True).swapaxes(0, 1)  # Shape (1, P, 1, 1)
         cosine_sim = scalar_product / ((f_norm * p_norm) + self.stability_factor)  # Between [-1, 1]
+        if self.non_negative:
+            cosine_sim = torch.relu(cosine_sim)
         return 1 - cosine_sim
 
     def distances_to_similarities(self, distances: Tensor, **kwargs) -> Tensor:
@@ -407,5 +413,79 @@ class CosineSimilarity(SimilarityLayer):
 
         Returns:
             Similarity score corresponding to the provided distances. Same shape as input.
+        """
+        return 1 - distances
+
+
+class AudioProtoPNetCosineSimilarity(SimilarityLayer):
+    r"""Cosine similarity used by the original AudioProtoPNet implementation.
+
+    This reproduces its two appended epsilon channels, asymmetric feature and
+    prototype normalization, 1.01 output scaling, and non-negative activation.
+    """
+
+    def __init__(
+        self,
+        epsilon: float = 1e-4,
+        input_vector_length: float = 64.0,
+        non_negative: bool = True,
+        **kwargs,
+    ) -> None:
+        r"""Initializes legacy AudioProtoPNet cosine similarity.
+
+        Args:
+            epsilon (float, optional): Numerical stability value. Default: 1e-4.
+            input_vector_length (float, optional): Legacy feature normalization length. Default: 64.0.
+            non_negative (bool, optional): Whether to clamp negative similarities. Default: True.
+        """
+        super().__init__(**kwargs)
+        self.epsilon = epsilon
+        self.input_vector_length = input_vector_length
+        self.non_negative = non_negative
+
+    def distances(self, features: Tensor, prototypes: Tensor, **kwargs) -> Tensor:
+        r"""Computes the legacy AudioProtoPNet cosine distance.
+
+        Args:
+            features (Tensor): Feature maps.
+            prototypes (Tensor): Prototype vectors.
+
+        Returns:
+            Per-prototype cosine distances.
+        """
+        normalizing_factor = (prototypes.shape[-2] * prototypes.shape[-1]) ** 0.5
+        epsilon_features = torch.full(
+            (features.shape[0], 2, features.shape[2], features.shape[3]),
+            self.epsilon,
+            device=features.device,
+            dtype=features.dtype,
+        )
+        augmented_features = torch.cat((features, epsilon_features), dim=1)
+        feature_length = torch.sqrt(torch.sum(augmented_features**2, dim=1, keepdim=True) + self.epsilon)
+        normalized_features = self.input_vector_length * augmented_features / feature_length / normalizing_factor
+
+        epsilon_prototypes = torch.full(
+            (prototypes.shape[0], 2, prototypes.shape[2], prototypes.shape[3]),
+            self.epsilon,
+            device=prototypes.device,
+            dtype=prototypes.dtype,
+        )
+        augmented_prototypes = torch.cat((prototypes, epsilon_prototypes), dim=1)
+        prototype_length = torch.sqrt(torch.sum(augmented_prototypes**2, dim=1, keepdim=True) + self.epsilon)
+        normalized_prototypes = augmented_prototypes / (prototype_length + self.epsilon) / normalizing_factor
+
+        similarities = torch.conv2d(normalized_features, normalized_prototypes) / (self.input_vector_length * 1.01)
+        if self.non_negative:
+            similarities = torch.relu(similarities)
+        return 1 - similarities
+
+    def distances_to_similarities(self, distances: Tensor, **kwargs) -> Tensor:
+        r"""Converts legacy cosine distances back to similarities.
+
+        Args:
+            distances (Tensor): Cosine distances.
+
+        Returns:
+            Cosine similarities.
         """
         return 1 - distances

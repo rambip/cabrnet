@@ -586,6 +586,7 @@ class PIPNet(CaBRNet):
         device: str | torch.device = "cuda:0",
         exist_ok: bool = False,
         disable_rendering: bool = False,
+        target: int | None = None,
         num_closest: int = 10,
         class_specific: bool = False,
         **kwargs,
@@ -602,6 +603,7 @@ class PIPNet(CaBRNet):
             device (str | device, optional): Hardware device. Default: cuda:0.
             exist_ok (bool, optional): Silently overwrites existing explanation (if any). Default: False.
             disable_rendering (bool, optional): When True, no visual explanation is generated. Default: False.
+            target (int | None, optional): Output class to explain. Currently ignored by PIPNet. Default: None.
             num_closest (int, optional): Number of closest prototypes to display. Default: 10.
             class_specific (bool, optional): If True, only use prototypes from the predicted class. Default: False.
 

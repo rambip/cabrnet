@@ -1,8 +1,8 @@
+import csv
 from argparse import ArgumentParser, Namespace
 from pathlib import Path
 
 import torch
-
 from loguru import logger
 
 from cabrnet.archs.generic.model import CaBRNet
@@ -36,6 +36,12 @@ def create_parser(parser: ArgumentParser | None = None) -> ArgumentParser:
         required=False,
         metavar="/path/to/projection/info",
         help="path to the CSV file containing the projection information",
+    )
+    parser.add_argument(
+        "--class-indices",
+        type=Path,
+        metavar="/path/to/class-indices.txt",
+        help="file containing whitespace-delimited output class indices to extract",
     )
     parser.add_argument(
         "-c",
@@ -107,6 +113,16 @@ def check_args(args: Namespace) -> Namespace:
             f"Output directory {(args.output_dir / 'prototypes')} is not empty. I will use the existing images."
             f"To overwrite existing results, use --overwrite option."
         )
+    if args.class_indices is not None:
+        class_indices_path = args.class_indices
+        try:
+            args.class_indices = [int(index) for index in class_indices_path.read_text().split()]
+        except FileNotFoundError as error:
+            raise ArgumentError(f"Class-indices file not found: {class_indices_path}") from error
+        except ValueError as error:
+            raise ArgumentError(
+                f"Class-indices file must contain only integer indices: {class_indices_path}"
+            ) from error
     return args
 
 
@@ -142,6 +158,7 @@ def execute(args: Namespace) -> None:
             dir_path=args.output_dir / "prototypes",
             device=args.device,
             verbose=args.verbose,
+            class_indices=args.class_indices,
         )
 
         # Save visualization config
@@ -149,6 +166,12 @@ def execute(args: Namespace) -> None:
             args.visualization,
             args.output_dir / "prototypes" / ProtoDepictor.DEFAULT_VISUALIZATION_CONFIG,
         )
+
+    if args.class_indices is not None:
+        with open(args.output_dir / "prototypes" / "classes.csv", "w", newline="") as file:
+            writer = csv.DictWriter(file, fieldnames=["class_idx"])
+            writer.writeheader()
+            writer.writerows({"class_idx": class_idx} for class_idx in args.class_indices)
 
     # Generate explanation
     try:

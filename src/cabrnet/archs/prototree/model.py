@@ -408,6 +408,7 @@ class ProtoTree(CaBRNet):
         device: str | torch.device = "cuda:0",
         exist_ok: bool = False,
         disable_rendering: bool = False,
+        target: int | None = None,
         strategy: SamplingStrategy = SamplingStrategy.GREEDY,
         **kwargs,
     ) -> list[tuple[int, float, bool]]:
@@ -423,6 +424,7 @@ class ProtoTree(CaBRNet):
             device (str | device, optional): Hardware device. Default: cuda:0.
             exist_ok (bool, optional): Silently overwrites existing explanation (if any). Default: False.
             disable_rendering (bool, optional): When True, no visual explanation is generated. Default: False.
+            target (int | None, optional): Output class to explain. Currently ignored by ProtoTree. Default: None.
             strategy (SamplingStrategy, optional): Tree sampling strategy. Default: Greedy.
 
 

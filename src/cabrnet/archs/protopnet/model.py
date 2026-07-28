@@ -483,6 +483,7 @@ class ProtoPNet(CaBRNet):
         device: str | torch.device = "cuda:0",
         exist_ok: bool = False,
         disable_rendering: bool = False,
+        target: int | None = None,
         num_closest: int = 10,
         class_specific: bool = True,
         **kwargs,
@@ -499,6 +500,7 @@ class ProtoPNet(CaBRNet):
             device (str | device, optional): Hardware device. Default: cuda:0.
             exist_ok (bool, optional): Silently overwrites existing explanation (if any). Default: False.
             disable_rendering (bool, optional): When True, no visual explanation is generated. Default: False.
+            target (int | None, optional): Output class to explain. Default: None.
             num_closest (int, optional): Number of closest prototypes to display. Default: 10.
             class_specific (bool, optional): If True, only use prototypes from the predicted class. Default: True.
 
@@ -519,7 +521,12 @@ class ProtoPNet(CaBRNet):
 
             # Perform inference and get minimum distance to each prototype
             prediction, min_distances = self.forward(img_tensor)
-            class_idx = torch.argmax(prediction, dim=1)[0]
+            if target is None:
+                class_idx = torch.argmax(prediction, dim=1)[0]
+            elif not 0 <= target < self.classifier.num_classes:
+                raise ValueError(f"Target class must be in [0, {self.classifier.num_classes}), got {target}.")
+            else:
+                class_idx = torch.tensor(target, device=prediction.device)
             min_distances = min_distances[0]
 
             # Ignore distances to pruned/non-class specific prototypes
@@ -569,7 +576,7 @@ class ProtoPNet(CaBRNet):
                     )
                 # "Disable" prototype from search
                 min_distances[proto_idx] = float("inf")
-            explanation.add_prediction(int(torch.argmax(prediction).item()))
+            explanation.add_prediction(int(class_idx.item()))
             if not disable_rendering:
                 explanation.render(output_format=output_format)
             return most_relevant_prototypes
