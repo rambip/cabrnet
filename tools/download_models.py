@@ -1,11 +1,9 @@
 import zipfile
 from argparse import ArgumentParser, RawTextHelpFormatter
-from importlib.metadata import packages_distributions
+from importlib.util import find_spec
 from pathlib import Path
 
-INSTALLED_PACKAGES = packages_distributions()
-
-if "zenodo_get" not in INSTALLED_PACKAGES:
+if find_spec("zenodo_get") is None:
     raise ImportError("Model downloads require `uv sync --extra models`.")
 
 FILE_LIST = [
@@ -159,7 +157,7 @@ def main() -> None:
         elif entry["type"] == "huggingface_safetensors":
             import torch
 
-            if not {"huggingface_hub", "safetensors"}.issubset(INSTALLED_PACKAGES):
+            if find_spec("huggingface_hub") is None or find_spec("safetensors") is None:
                 raise ImportError("Hugging Face model downloads require `uv sync --extra models`.")
 
             from huggingface_hub import hf_hub_download
