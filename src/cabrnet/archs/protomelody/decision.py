@@ -20,8 +20,8 @@ class MelodyHeadOutput(NamedTuple):
     """Outputs of :class:`MelodyHead`.
 
     Attributes:
-        logits: Per-class logits with shape ``(B, C)``.
-        prototype_scores: Per-melody offset scores with shape ``(B, M, T')``.
+        logits (Tensor): Per-class logits with shape ``(B, C)``.
+        prototype_scores (Tensor): Per-melody offset scores with shape ``(B, M, T')``.
     """
 
     logits: Tensor
@@ -38,13 +38,13 @@ class MelodyPrototypes(nn.Module):
     These parameters control the number of "events", the duration of each event, and the distribution of notes per event.
 
     Attributes:
-        num_melodies: Number of melody prototypes.
-        num_notes: Number of sparse note channels (ProtoNotes).
-        n_events: Number of "events" per melody.
-        t_proto: Number of temporal instants in every melody prototype.
-        centers: Learned temporal centres of the events.
-        duration_logits: Learned temporal durations of the events.
-        alpha_logits: Learned note distributions for each event.
+        num_melodies (int): Number of melody prototypes.
+        num_notes (int): Number of sparse note channels (ProtoNotes).
+        n_events (int): Number of "events" per melody.
+        t_proto (int): Number of temporal instants in every melody prototype.
+        centers (Parameter): Learned temporal centres of the events.
+        duration_logits (Parameter): Learned temporal durations of the events.
+        alpha_logits (Parameter): Learned note distributions for each event.
     """
 
     time: Tensor
@@ -130,11 +130,11 @@ class MelodyHead(CaBRNetClassifier):
     """ProtoMelody classifier.
 
     Attributes:
-        active_class_indices: Indices of the active output classes.
-        prototype_bank: Gaussian-envelope melody bank or free prototype logits.
-        baseline_logits: Per-note background Bernoulli logits.
-        beta_logits: Per-class mixture logits over melodies.
-        bias: Per-class affine offsets.
+        active_class_indices (Tensor): Indices of the active output classes.
+        prototype_bank (MelodyPrototypes | Parameter): Gaussian-envelope melody bank or free prototype logits.
+        baseline_logits (Parameter): Per-note background Bernoulli logits.
+        beta_logits (Parameter): Per-class mixture logits over melodies.
+        bias (Parameter): Per-class affine offsets.
     """
 
     active_class_indices: Tensor
