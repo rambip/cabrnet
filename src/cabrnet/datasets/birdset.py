@@ -35,9 +35,13 @@ from cabrnet.datasets.birdset_classes import (
     BIRD_NAMES_HAWAII,
     BIRD_NAMES_HIGH_SIERRAS,
     BIRD_NAMES_XENOCANTO,
+    BIRD_NAMES_XENOCANTO_M,
 )
 
 EBIRD_CODE_TO_IDX = {code: idx for idx, code in enumerate(BIRD_NAMES_XENOCANTO)}
+NUM_XENOCANTO_CLASSES = len(BIRD_NAMES_XENOCANTO)
+_XCM_CLASS_INDICES = tuple(sorted(EBIRD_CODE_TO_IDX[code] for code in BIRD_NAMES_XENOCANTO_M))
+
 
 _DECLARED_CLASS_CODES = {
     "HSN": BIRD_NAMES_HIGH_SIERRAS,
