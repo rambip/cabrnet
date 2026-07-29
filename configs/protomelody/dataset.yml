@@ -1,0 +1,199 @@
+_dataset_params: &dataset_params
+  root: data/BirdSet
+  n_fft: 1024
+  win_length: 640
+  center: false
+  hop_time: 0.01
+  width: 500
+  transform:
+    unsqueeze:
+      module: cabrnet.core.audio.spectrogram
+      type: Unsqueeze
+    spectrogram_image:
+      module: cabrnet.core.audio.spectrogram
+      type: SpectrogramImage
+      params:
+        n_fft: 1024
+        sample_rate: 32000
+        n_bands: 128
+        f_min: 0.0
+        f_max: 16000.0
+        power: 1.0
+        frequency_scale: mel
+        mel_norm: slaney
+        magnitude_scale: log
+        amin: 1.0e-5
+        final_scaling: 0.1
+    unsqueeze_channel:
+      module: cabrnet.core.audio.spectrogram
+      type: UnsqueezeChannel
+      params:
+        size: 1
+    squeeze:
+      module: cabrnet.core.audio.spectrogram
+      type: Squeeze
+
+train_set:
+  module: cabrnet.datasets.birdset
+  name: BirdSetSpectroDataset
+  params:
+    <<: *dataset_params
+    subset: [per_train, nes_train, sne_train, uhh_train, hsn_train, nbp_train, pow_train]
+  num_workers: 2
+  batch_size: 16
+  shuffle: true
+  drop_last: true
+
+projection_set:
+  module: cabrnet.datasets.birdset
+  name: BirdSetSpectroDataset
+  params:
+    <<: *dataset_params
+    subset: [per_train, nes_train, sne_train, uhh_train, hsn_train, nbp_train, pow_train]
+  num_workers: 2
+  batch_size: 16
+  shuffle: false
+
+val_sets:
+  per:
+    module: cabrnet.datasets.birdset
+    name: BirdSetSpectroDataset
+    params:
+      <<: *dataset_params
+      subset: per_test
+    partition: [0.0, 0.06614]
+    partition_seed: 42
+    num_workers: 2
+    batch_size: 16
+    shuffle: false
+  nes:
+    module: cabrnet.datasets.birdset
+    name: BirdSetSpectroDataset
+    params:
+      <<: *dataset_params
+      subset: nes_test
+    partition: [0.0, 0.04085]
+    partition_seed: 42
+    num_workers: 2
+    batch_size: 16
+    shuffle: false
+  sne:
+    module: cabrnet.datasets.birdset
+    name: BirdSetSpectroDataset
+    params:
+      <<: *dataset_params
+      subset: sne_test
+    partition: [0.0, 0.0421]
+    partition_seed: 42
+    num_workers: 2
+    batch_size: 16
+    shuffle: false
+  uhh:
+    module: cabrnet.datasets.birdset
+    name: BirdSetSpectroDataset
+    params:
+      <<: *dataset_params
+      subset: uhh_test
+    partition: [0.0, 0.0273]
+    partition_seed: 42
+    num_workers: 2
+    batch_size: 16
+    shuffle: false
+  hsn:
+    module: cabrnet.datasets.birdset
+    name: BirdSetSpectroDataset
+    params:
+      <<: *dataset_params
+      subset: hsn_test
+    partition: [0.0, 0.08334]
+    partition_seed: 42
+    num_workers: 2
+    batch_size: 16
+    shuffle: false
+  nbp:
+    module: cabrnet.datasets.birdset
+    name: BirdSetSpectroDataset
+    params:
+      <<: *dataset_params
+      subset: nbp_test
+    partition: [0.0, 1.0]
+    partition_seed: 42
+    num_workers: 2
+    batch_size: 16
+    shuffle: false
+  pow:
+    module: cabrnet.datasets.birdset
+    name: BirdSetSpectroDataset
+    params:
+      <<: *dataset_params
+      subset: pow_test
+    partition: [0.0, 0.2193]
+    partition_seed: 42
+    num_workers: 2
+    batch_size: 16
+    shuffle: false
+
+test_sets:
+  per:
+    module: cabrnet.datasets.birdset
+    name: BirdSetSpectroDataset
+    params:
+      <<: *dataset_params
+      subset: per_test
+    num_workers: 2
+    batch_size: 16
+    shuffle: false
+  nes:
+    module: cabrnet.datasets.birdset
+    name: BirdSetSpectroDataset
+    params:
+      <<: *dataset_params
+      subset: nes_test
+    num_workers: 2
+    batch_size: 16
+    shuffle: false
+  sne:
+    module: cabrnet.datasets.birdset
+    name: BirdSetSpectroDataset
+    params:
+      <<: *dataset_params
+      subset: sne_test
+    num_workers: 2
+    batch_size: 16
+    shuffle: false
+  uhh:
+    module: cabrnet.datasets.birdset
+    name: BirdSetSpectroDataset
+    params:
+      <<: *dataset_params
+      subset: uhh_test
+    num_workers: 2
+    batch_size: 16
+    shuffle: false
+  hsn:
+    module: cabrnet.datasets.birdset
+    name: BirdSetSpectroDataset
+    params:
+      <<: *dataset_params
+      subset: hsn_test
+    num_workers: 2
+    batch_size: 16
+    shuffle: false
+  nbp:
+    module: cabrnet.datasets.birdset
+    name: BirdSetSpectroDataset
+    params:
+      <<: *dataset_params
+      subset: nbp_test
+    num_workers: 2
+    batch_size: 16
+    shuffle: false
+  pow:
+    module: cabrnet.datasets.birdset
+    name: BirdSetSpectroDataset
+    params:
+      <<: *dataset_params
+      subset: pow_test
+    num_workers: 2
+    batch_size: 16
+    shuffle: false
