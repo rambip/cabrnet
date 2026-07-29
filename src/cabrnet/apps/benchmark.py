@@ -6,7 +6,6 @@ from pathlib import Path
 from typing import Any, Protocol, cast
 
 import torch
-
 from loguru import logger
 
 from cabrnet.archs.generic.model import CaBRNet

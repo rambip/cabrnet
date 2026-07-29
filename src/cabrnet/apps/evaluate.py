@@ -1,7 +1,6 @@
 from argparse import ArgumentParser, Namespace
 
 import torch
-
 from loguru import logger
 
 from cabrnet.archs.generic.model import CaBRNet

@@ -3,7 +3,6 @@ import unittest
 from argparse import Namespace
 
 import apps.train
-
 from cabrnet.utils.parser import load_config
 
 

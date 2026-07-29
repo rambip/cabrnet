@@ -6,7 +6,6 @@ from typing import Any
 
 from loguru import logger
 
-
 ATTRIBUTES_HEADER = re.compile(r"\n\s*Attributes:\s*(?:\n|$)")
 RETURNS_HEADER = re.compile(r"\n\s*Returns:\s*(?:\n|$)")
 TYPE_PATTERN = r"[\w., \[\]|]+"

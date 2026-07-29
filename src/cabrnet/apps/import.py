@@ -2,7 +2,6 @@ from argparse import ArgumentParser, Namespace
 from pathlib import Path
 
 import torch
-
 from loguru import logger
 
 from cabrnet.archs.generic.model import CaBRNet

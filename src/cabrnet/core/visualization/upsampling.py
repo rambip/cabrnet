@@ -1,8 +1,9 @@
+from typing import TYPE_CHECKING
+
 import cv2
 import numpy as np
 import torch
 from torch import Tensor
-from typing import TYPE_CHECKING
 
 from cabrnet.core.visualization.postprocess import normalize_min_max
 

@@ -16,13 +16,12 @@ import legacy.prototree.util.net as legacy_net
 import numpy as np
 import torch
 import torch.nn as nn
-from loguru import logger
-
 from cabrnet.generic.model import CaBRNet
 from cabrnet.prototree.decision import SamplingStrategy
 from cabrnet.utils.data import DatasetManager
 from cabrnet.utils.optimizers import OptimizerManager
 from cabrnet.utils.parser import load_config
+from loguru import logger
 
 
 def setup_rng(seed: int):
