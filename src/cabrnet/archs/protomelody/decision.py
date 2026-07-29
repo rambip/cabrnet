@@ -123,7 +123,6 @@ class MelodyPrototypes(nn.Module):
         )
         alpha = F.softmax(self.alpha_logits, dim=-1)
         scores = torch.einsum("mst,msn->mnt", bumps, alpha)
-        scores = scores / scores.sum(dim=(1, 2), keepdim=True)
         return torch.logit(scores.clamp(1e-6, 1 - 1e-6))
 
 
@@ -147,6 +146,7 @@ class MelodyHead(CaBRNetClassifier):
         num_melody_per_class: int,
         n_events: int | None,
         t_proto: int,
+        similarity_config: dict[str, object] | None = None,
         num_classes: int = NUM_XENOCANTO_CLASSES,
         active_classes: Sequence[int] = _XCM_CLASS_INDICES,
         alpha_init_scale: float = 1.0,
@@ -161,6 +161,8 @@ class MelodyHead(CaBRNetClassifier):
             num_melody_per_class (int): Number of melody prototypes per class.
             n_events (int | None): Number of Gaussian envelopes per melody.
             t_proto (int): Temporal prototype width.
+            similarity_config (dict[str, object] | None, optional): Unused generic classifier similarity configuration.
+                Default: None.
             num_classes (int, optional): Output dimension. Default: 9736 (Birdset).
             active_classes (Sequence[int], optional): Actively learned class indices. Default: XCM subset (411 classes).
                                                       This option is useful because Birdset has 9736 total classes, but on most classification tasks only a subset is needed.
@@ -169,6 +171,7 @@ class MelodyHead(CaBRNetClassifier):
             min_duration (float, optional): Strict positive lower bound for event durations. Default: 1e-3.
             max_duration (float | None, optional): Optional upper bound for event durations. Default: None.
         """
+        del similarity_config
         super().__init__(num_classes=num_classes, num_features=num_features)
         self.num_active_classes = len(active_classes)
         self._validate_active_classes(active_classes, num_classes)
@@ -245,6 +248,14 @@ class MelodyHead(CaBRNetClassifier):
             Note probabilities with shape ``(M, N, T_p)``.
         """
         return self.prototype_logits().sigmoid()
+
+    def l1_regularization(self) -> Tensor:
+        """Returns the mean whole-melody L1 penalty.
+
+        Returns:
+            Mean L1 norm across melody probability maps.
+        """
+        return self.prototype_probabilities().abs().sum(dim=(1, 2)).mean()
 
     def forward(self, z: Tensor) -> MelodyHeadOutput:
         """Computes class logits and per-melody dissimilarities, for each offset.
