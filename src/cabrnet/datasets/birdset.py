@@ -185,7 +185,7 @@ def _save_clip(path: Path, waveform: Tensor, sample_rate: int, fmt: str) -> None
 
 
 def _download_file(url: str, dest: Path) -> None:
-    """Downloads one file unless it already exists.
+    """Downloads one file atomically, resuming an interrupted partial download.
 
     Args:
         url (str): Source URL.
@@ -198,14 +198,35 @@ def _download_file(url: str, dest: Path) -> None:
         logger.info(f"{dest.name} already exists, skipping")
         return
     dest.parent.mkdir(parents=True, exist_ok=True)
-    logger.info(f"Downloading {url}")
-    r = requests.get(url, stream=True, allow_redirects=True)
-    r.raise_for_status()
-    total = int(r.headers.get("content-length", 0))
-    with open(dest, "wb") as f, tqdm(total=total, unit="B", unit_scale=True, desc=dest.name) as pbar:
-        for chunk in r.iter_content(8192):
-            f.write(chunk)
-            pbar.update(len(chunk))
+    partial = dest.with_suffix(f"{dest.suffix}.part")
+    offset = partial.stat().st_size if partial.exists() else 0
+    headers = {"Range": f"bytes={offset}-"} if offset else {}
+    logger.info(f"Resuming {url} at byte {offset}" if offset else f"Downloading {url}")
+    response = requests.get(url, headers=headers, stream=True, allow_redirects=True, timeout=(10, 60))
+    response.raise_for_status()
+
+    if offset and response.status_code != 206:
+        logger.warning(f"Server did not honor the range request for {dest.name}; restarting download.")
+        offset = 0
+    total = offset + int(response.headers.get("content-length", 0))
+    mode = "ab" if offset else "wb"
+    with (
+        partial.open(mode) as file,
+        tqdm(
+            total=total or None,
+            initial=offset,
+            unit="B",
+            unit_scale=True,
+            desc=dest.name,
+        ) as progress,
+    ):
+        for chunk in response.iter_content(8192):
+            if chunk:
+                file.write(chunk)
+                progress.update(len(chunk))
+    if total and partial.stat().st_size != total:
+        raise OSError(f"Incomplete download for {dest.name}; rerun the command to resume it.")
+    partial.replace(dest)
 
 
 def _extract_tarball(tar_path: Path, dest_dir: Path) -> None:
@@ -226,6 +247,29 @@ def _extract_tarball(tar_path: Path, dest_dir: Path) -> None:
         for member in members:
             member.name = Path(member.name).name
             tar.extract(member, path=dest_dir)
+
+
+def _download_and_extract_tarball(url: str, tar_path: Path, dest_dir: Path) -> None:
+    """Downloads and extracts one shard, retrying once after archive corruption.
+
+    Args:
+        url (str): Source archive URL.
+        tar_path (Path): Local archive path.
+        dest_dir (Path): Destination directory for extracted audio files.
+    """
+    import tarfile
+
+    for attempt in range(2):
+        _download_file(url, tar_path)
+        try:
+            _extract_tarball(tar_path, dest_dir)
+            return
+        except (EOFError, OSError, tarfile.TarError) as error:
+            if attempt:
+                raise
+            logger.warning(f"Discarding corrupt archive {tar_path.name}: {error}")
+            tar_path.unlink(missing_ok=True)
+            tar_path.with_suffix(f"{tar_path.suffix}.part").unlink(missing_ok=True)
 
 
 class BirdSetSpectroDataset(LabeledSpectroDataset):
@@ -416,6 +460,8 @@ class BirdSetSpectroDataset(LabeledSpectroDataset):
             clip_format (str, optional): Extracted audio format. Default: wav.
             max_samples_per_class (int | None, optional): Per-class clip cap. Default: None.
         """
+        import requests
+
         BASE = f"{base_url}/{geo}"
         audio_dir = cls.audio_dir(root, geo)
         audio_dir.mkdir(parents=True, exist_ok=True)
@@ -425,10 +471,11 @@ class BirdSetSpectroDataset(LabeledSpectroDataset):
             name = f"{geo}_train_shard_{shard_idx:04d}.tar.gz"
             path = root / "audio" / name
             try:
-                _download_file(f"{BASE}/{name}", path)
-            except Exception:
-                break
-            _extract_tarball(path, audio_dir)
+                _download_and_extract_tarball(f"{BASE}/{name}", path, audio_dir)
+            except requests.HTTPError as error:
+                if error.response is not None and error.response.status_code == 404:
+                    break
+                raise
             shard_idx += 1
 
         _download_file(f"{BASE}/{geo}_metadata_train.parquet", cls.raw_metadata_path(root, geo))
@@ -446,6 +493,8 @@ class BirdSetSpectroDataset(LabeledSpectroDataset):
             geo (str): Geography code.
             base_url (str): Shard download base URL.
         """
+        import requests
+
         BASE = f"{base_url}/{geo}"
         audio_dir = cls.audio_dir(root, geo)
         audio_dir.mkdir(parents=True, exist_ok=True)
@@ -455,10 +504,11 @@ class BirdSetSpectroDataset(LabeledSpectroDataset):
             name = f"{geo}_test5s_shard_{shard_idx:04d}.tar.gz"
             path = root / "audio" / name
             try:
-                _download_file(f"{BASE}/{name}", path)
-            except Exception:
-                break
-            _extract_tarball(path, audio_dir)
+                _download_and_extract_tarball(f"{BASE}/{name}", path, audio_dir)
+            except requests.HTTPError as error:
+                if error.response is not None and error.response.status_code == 404:
+                    break
+                raise
             shard_idx += 1
 
         _download_file(f"{BASE}/{geo}_metadata_test_5s.parquet", cls.test_metadata_path(root, geo))
