@@ -13,10 +13,11 @@ import torch
 from loguru import logger
 from PIL import Image
 from sklearn.metrics import average_precision_score, roc_auc_score
+from torch import nn
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 
-from cabrnet.archs.generic.model import _prototype_membership
+from cabrnet.archs.generic.model import CaBRNet, _prototype_membership
 from cabrnet.archs.protopnet.model import ProtoPNet
 from cabrnet.core.utils.data import get_dataloader_indices
 from cabrnet.core.utils.optimizers import OptimizerManager
@@ -24,11 +25,31 @@ from cabrnet.core.visualization.depictor import ProtoDepictor
 from cabrnet.core.visualization.explainer import ExplanationGraph
 from cabrnet.datasets.birdset import BirdSetSpectroDataset
 
+from .decision import AudioProtoPNetClassifier
 from .loading import is_protoaudio_state_dict, load_protoaudio_state_dict
 
 
 class AudioProtoPNet(ProtoPNet):
-    r"""AudioProtoPNet's cosine-similarity, pooling, and evaluation behavior."""
+    r"""AudioProtoPNet's cosine-similarity, pooling, and evaluation behavior.
+
+    Attributes:
+        extractor: Same as ProtoPNet.
+        classifier: Same as ProtoPNet, using AudioProtoPNetClassifier.
+    """
+
+    classifier: AudioProtoPNetClassifier
+
+    def __init__(self, extractor: nn.Module, classifier: AudioProtoPNetClassifier, **kwargs) -> None:
+        r"""Same as ProtoPNet.
+
+        Args:
+            extractor (Module): Same as ProtoPNet.
+            classifier (AudioProtoPNetClassifier): Same as ProtoPNet.
+            **kwargs: Same as CaBRNet.
+        """
+        if not isinstance(classifier, AudioProtoPNetClassifier):
+            raise TypeError(f"AudioProtoPNet only supports AudioProtoPNetClassifier, got {type(classifier).__name__}")
+        CaBRNet.__init__(self, extractor, classifier, **kwargs)
 
     def load_state_dict(self, state_dict: dict[str, Any], **kwargs) -> None:
         r"""Load either a published ProtoAudio checkpoint or a regular state dict.
@@ -40,7 +61,9 @@ class AudioProtoPNet(ProtoPNet):
         if is_protoaudio_state_dict(state_dict):
             load_protoaudio_state_dict(self, state_dict)
             return
-        super().load_state_dict(state_dict, **kwargs)
+        state_dict = state_dict.copy()
+        state_dict.pop("classifier.proto_class_map", None)
+        nn.Module.load_state_dict(self, state_dict, **kwargs)
 
     def forward(self, inputs: torch.Tensor, **kwargs) -> tuple[torch.Tensor, torch.Tensor]:
         r"""Return class logits and prototype distances for ``inputs``.

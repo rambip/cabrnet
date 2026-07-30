@@ -21,8 +21,8 @@ similarity:
     non_negative: true
 
 classifier:
-  module: cabrnet.archs.protopnet.decision
-  name: ProtoPNetClassifier
+  module: cabrnet.archs.audioprotopnet.decision
+  name: AudioProtoPNetClassifier
   params:
     num_classes: 9736
     num_proto_per_class: 5

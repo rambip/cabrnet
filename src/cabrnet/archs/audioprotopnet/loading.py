@@ -12,8 +12,6 @@ from typing import TYPE_CHECKING, Any
 from loguru import logger
 from torch import nn
 
-from cabrnet.core.utils.prototypes import DisjointLinearClassifier
-
 if TYPE_CHECKING:
     from .model import AudioProtoPNet
 
@@ -82,30 +80,6 @@ def is_protoaudio_state_dict(state_dict: dict[str, Any]) -> bool:
     return any(key.startswith(("model.backbone.", "head.")) for key in state_dict)
 
 
-def _configure_last_layer(model: "AudioProtoPNet", legacy_state: dict[str, Any]) -> None:
-    r"""Configures the classifier head shape required by a published checkpoint.
-
-    Args:
-        model (AudioProtoPNet): Model receiving the checkpoint.
-        legacy_state (dict[str, Any]): Published checkpoint state dictionary.
-    """
-    legacy_weight = legacy_state.get("head.last_layer.weight")
-    if legacy_weight is None:
-        return
-    num_prototypes = model.classifier.num_prototypes
-    num_classes = model.classifier.num_classes
-    has_bias = "head.last_layer.bias" in legacy_state
-    if legacy_weight.shape == (num_classes, num_prototypes // num_classes):
-        model.classifier.add_module(
-            "last_layer",
-            DisjointLinearClassifier(
-                in_features=num_prototypes, out_features=num_classes, bias=has_bias, non_negative=True
-            ),
-        )
-    elif legacy_weight.shape == (num_classes, num_prototypes):
-        model.classifier.add_module("last_layer", nn.Linear(num_prototypes, num_classes, bias=has_bias))
-
-
 def _check_one_channel_stem(model: "AudioProtoPNet") -> None:
     r"""Validates that the extractor accepts one spectrogram channel.
 
@@ -129,7 +103,6 @@ def load_protoaudio_state_dict(model: "AudioProtoPNet", legacy_state: dict[str, 
         model (AudioProtoPNet): Model receiving the checkpoint.
         legacy_state (dict[str, Any]): Published checkpoint state dictionary.
     """
-    _configure_last_layer(model, legacy_state)
     _check_one_channel_stem(model)
     translated_state = translate_hf_convnext_to_torchvision(legacy_state)
     for old_key, new_key in {

@@ -5,7 +5,7 @@ train_set:
   name: BirdSetSpectroDataset
   params:
     root: "data/BirdSet"
-    subset: ["hsn_train", "uhh_train"]
+    subset: ["hsn_train", "uhh_train", "sne_train"]
     n_fft: 2048
     hop_time: 0.008 # 256 / 32000
     width: 626 # int(5 * 32000 / 256) + 1
@@ -54,7 +54,7 @@ projection_set:
   name: BirdSetSpectroDataset
   params:
     root: "data/BirdSet"
-    subset: ["hsn_train", "uhh_train"]
+    subset: ["hsn_train", "uhh_train", "sne_train"]
     n_fft: 2048
     hop_time: 0.008
     width: 626
@@ -147,7 +147,7 @@ test_sets:
     num_workers: 2
     batch_size: 4
     shuffle: false
-  
+
   sne:
     module: cabrnet.datasets.birdset
     name: BirdSetSpectroDataset
