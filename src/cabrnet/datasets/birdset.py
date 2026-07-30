@@ -46,7 +46,6 @@ _DECLARED_CLASS_CODES = {
 
 _SAMPLE_RATE = 32_000
 _CLIP_DURATION = 5.0
-_CLIP_STRIDE = 2.5
 
 
 def _as_list(value: object) -> list:
@@ -107,7 +106,7 @@ def _random_window(t_start: float, t_end: float, total_duration: float, context:
 
 
 def _slide_windows(t_start: float, t_end: float, total_duration: float) -> list[tuple[float, float]]:
-    """Generates overlapping clip windows covering one event.
+    """Generates non-overlapping clip windows covering one event.
 
     Args:
         t_start (float): Event start time.
@@ -121,8 +120,22 @@ def _slide_windows(t_start: float, t_end: float, total_duration: float) -> list[
     t = t_start
     while t < t_end:
         windows.append((t, min(t + _CLIP_DURATION, total_duration)))
-        t += _CLIP_STRIDE
+        t += _CLIP_DURATION
     return windows
+
+
+def _overlaps(interval: tuple[float, float], existing_intervals: list[tuple[float, float]]) -> bool:
+    """Returns whether an interval intersects a previously selected interval.
+
+    Args:
+        interval (tuple[float, float]): Candidate start and end times.
+        existing_intervals (list[tuple[float, float]]): Already selected intervals.
+
+    Returns:
+        Whether the candidate overlaps an existing interval.
+    """
+    start, end = interval
+    return any(start < existing_end and existing_start < end for existing_start, existing_end in existing_intervals)
 
 
 def _extract_segment(waveform: Tensor, t_start: float) -> Tensor:
@@ -476,6 +489,7 @@ class BirdSetSpectroDataset(LabeledSpectroDataset):
         raw_df = pd.read_parquet(raw_path)
         rows: list[dict] = []
         class_counts: dict[str, int] = {}  # ebird_code → number of clips saved
+        selected_intervals: dict[str, list[tuple[float, float]]] = {}
 
         for row in tqdm(raw_df.to_dict("records"), total=len(raw_df), desc=f"Extracting {geo} clips"):
             audio_path = audio_dir / Path(row["filepath"]).name
@@ -513,6 +527,8 @@ class BirdSetSpectroDataset(LabeledSpectroDataset):
 
             duration = waveform.shape[1] / _SAMPLE_RATE
             stem = Path(row["filepath"]).stem
+            source_file = Path(row["filepath"]).name
+            source_intervals = selected_intervals.setdefault(source_file, [])
             clip_idx = 0
 
             for event, cluster in zip(events, clusters):
@@ -529,14 +545,18 @@ class BirdSetSpectroDataset(LabeledSpectroDataset):
                     else _slide_windows(t_start, t_end, duration)
                 )
                 for ws, _ in windows:
+                    interval = (ws, ws + _CLIP_DURATION)
+                    if _overlaps(interval, source_intervals):
+                        continue
                     clip = _extract_segment(waveform, ws)
                     clip_name = f"{stem}_ev{clip_idx}.{clip_format}"
                     _save_clip(out_dir / clip_name, clip, _SAMPLE_RATE, clip_format)
+                    source_intervals.append(interval)
                     rows.append(
                         {
                             "filepath": clip_name,
                             "ebird_codes": ebird_codes,
-                            "source_file": Path(row["filepath"]).name,
+                            "source_file": source_file,
                             "event_cluster": int(cluster),
                             "t_start": ws,
                             "t_end": ws + _CLIP_DURATION,
