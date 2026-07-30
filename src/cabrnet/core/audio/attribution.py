@@ -2,13 +2,69 @@
 
 from __future__ import annotations
 
+from typing import Any, Literal
+
 import numpy as np
 import torch
 import torchaudio
-from torch import Tensor
+from torch import Tensor, nn
 from torchvision.transforms import GaussianBlur
 
+from cabrnet.archs.generic.model import CaBRNet
+from cabrnet.core.attribution.attribute import attribute_prototypes
 from cabrnet.core.audio.datasets import SpectroConfig
+from cabrnet.core.visualization.postprocess import post_process
+
+
+def compute_attribution(
+    model: CaBRNet,
+    algorithm: Literal["saliency", "prp", "randgrad", "ig"],
+    complex_stft: Tensor,
+    proto_idx: int,
+    device: torch.device,
+    augmentor: nn.Module,
+    transform: nn.Module,
+    location: tuple[int, int] | str | None,
+    attribution_params: dict[str, Any],
+) -> np.ndarray:
+    r"""Computes a normalized 2D attribution map for one prototype/note.
+
+    Shared by ``SpectrogramDepictor`` (renders it as an image) and ``SpectroAudioDepictor``
+    (renders it as reconstructed audio) so the two depictors can never drift apart on how
+    attribution is actually computed.
+
+    Args:
+        model (CaBRNet): Model containing the target prototype.
+        algorithm (str): Attribution algorithm to use.
+        complex_stft (Tensor): Complex STFT to attribute.
+        proto_idx (int): Target prototype/note index.
+        device (torch.device): Device used for attribution.
+        augmentor (Module): Noise augmentor used by the attribution algorithm.
+        transform (Module): Post-augmentation transform mapping a complex STFT to model input.
+        location (tuple[int, int] | str | None): Target location, "max", or None.
+        attribution_params (dict[str, Any]): Post-processing parameters (see ``post_process``).
+
+    Returns:
+        Two-dimensional normalized attribution map.
+    """
+    image = attribute_prototypes(
+        model=model,
+        algorithm=algorithm,
+        input_tensor=complex_stft,
+        proto_idx=proto_idx,
+        location=location,
+        device=device,
+        augmentors=[augmentor],
+        post_augmentation_transform=transform,
+    )
+    return post_process(
+        array=image,
+        img_shape=(image.shape[2], image.shape[1]),
+        img_tensor=torch.tensor(image),
+        resize=True,
+        normalize=True,
+        **attribution_params,
+    )
 
 
 def attribution_to_audio(
