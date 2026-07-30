@@ -52,6 +52,20 @@ class TestMultiDatasetCollections(unittest.TestCase):
             self.assertIn(f"{val_set_name}/loss", stats)
             self.assertIn(f"{val_set_name}/accuracy", stats)
 
+    def test_collects_only_requested_prediction_columns(self) -> None:
+        """Retains requested output columns without retaining the full classifier output."""
+        result = self.model._evaluate_batches(
+            dataloader=self.dataloaders["test_set"],
+            device="cpu",
+            collect_predictions=True,
+            prediction_indices=torch.tensor([1]),
+        )
+        self.assertIsNotNone(result.logits)
+        self.assertIsNotNone(result.labels)
+        assert result.logits is not None and result.labels is not None
+        self.assertEqual(result.logits.shape[1], 1)
+        self.assertEqual(result.labels.ndim, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1036,6 +1036,7 @@ class CaBRNet(nn.Module):
         tqdm_position: int = 0,
         verbose: bool = False,
         collect_predictions: bool = False,
+        prediction_indices: Tensor | None = None,
         **kwargs,
     ) -> EvaluationResult:
         r"""Evaluates all batches from a dataloader in a single inference pass.
@@ -1050,6 +1051,8 @@ class CaBRNet(nn.Module):
             tqdm_position (int, optional): Position of the progress bar. Default: 0.
             verbose (bool, optional): Display progress bar. Default: False.
             collect_predictions (bool, optional): If True, return all logits and labels in the result. Default: False.
+            prediction_indices (Tensor | None, optional): Output columns retained when collecting predictions.
+                Multi-label targets are restricted to the same columns. Default: None.
 
         Returns:
             Evaluation statistics and, optionally, collected logits and labels.
@@ -1084,8 +1087,14 @@ class CaBRNet(nn.Module):
                     stats[key] = stats.get(key, 0.0) + value * xs.size(0)
 
                 if collect_predictions:
-                    logits.append(model_output[0].detach().cpu())
-                    labels.append(ys.detach().cpu())
+                    batch_logits, batch_labels = model_output[0].detach(), ys.detach()
+                    if prediction_indices is not None:
+                        indices = prediction_indices.to(batch_logits.device)
+                        batch_logits = batch_logits.index_select(1, indices)
+                        if batch_labels.ndim > 1:
+                            batch_labels = batch_labels.index_select(1, indices)
+                    logits.append(batch_logits.cpu())
+                    labels.append(batch_labels.cpu())
 
                 batch_time = time.time() - ref_time
                 batch_stats_str = ", ".join([f"{loss}: {value:.2f}" for (loss, value) in batch_stats.items()])

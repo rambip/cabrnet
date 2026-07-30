@@ -225,12 +225,17 @@ class AudioProtoPNet(ProtoPNet):
         )
         if class_indices.numel() == 0:
             raise ValueError(f"BirdSet subset {dataloader.dataset.subset!r} declares no classes.")
+        if class_indices[-1] >= self.classifier.num_classes:
+            raise ValueError(
+                f"BirdSet class index {class_indices[-1].item()} exceeds model outputs ({self.classifier.num_classes})."
+            )
         result = self._evaluate_batches(
             dataloader=dataloader,
             device=device,
             tqdm_position=tqdm_position,
             verbose=verbose,
             collect_predictions=True,
+            prediction_indices=class_indices,
             **kwargs,
         )
         stats = {f"{dataset_name}/{key}": value for key, value in result.stats.items()}
@@ -239,11 +244,6 @@ class AudioProtoPNet(ProtoPNet):
         logits, labels = result.logits, result.labels
         if labels.ndim != 2 or logits.shape[1] != labels.shape[1]:
             raise ValueError("AudioProtoPNet requires logits and multi-label targets with matching class dimensions.")
-        if class_indices[-1] >= logits.shape[1]:
-            raise ValueError(
-                f"BirdSet class index {class_indices[-1].item()} exceeds model outputs ({logits.shape[1]})."
-            )
-        logits, labels = logits.index_select(1, class_indices), labels.index_select(1, class_indices)
         targets = labels >= 0.5
         valid_samples = targets.any(dim=1)
         if valid_samples.any():
