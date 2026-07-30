@@ -6,7 +6,7 @@ from loguru import logger
 from tqdm import tqdm
 
 from cabrnet.archs.generic.model import CaBRNet
-from cabrnet.core.utils.data import DatasetManager
+from cabrnet.core.utils.data import DatasetManager, is_multilabel_dataset
 from cabrnet.core.utils.exceptions import ArgumentError
 from cabrnet.core.utils.optimizers import OptimizerManager
 from cabrnet.core.utils.parser import load_config
@@ -34,7 +34,8 @@ def create_parser(parser: ArgumentParser | None = None) -> ArgumentParser:
     parser = CaBRNet.create_parser(parser, skip_state_dict=True)
     parser = DatasetManager.create_parser(parser)
     parser = OptimizerManager.create_parser(parser)
-    parser.add_argument(
+    save_best_group = parser.add_mutually_exclusive_group()
+    save_best_group.add_argument(
         "-b",
         "--save-best",
         type=str,
@@ -43,6 +44,11 @@ def create_parser(parser: ArgumentParser | None = None) -> ArgumentParser:
         default=["train_set/accuracy", "max"],
         metavar=("metric", "min/max"),
         help="save best model based on chosen metric and mode (min or max)",
+    )
+    save_best_group.add_argument(
+        "--no-save-best",
+        action="store_true",
+        help="disable best-checkpoint selection and use the final training state for the epilogue",
     )
     parser.add_argument(
         "-o",
@@ -144,7 +150,7 @@ def check_args(args: Namespace) -> Namespace:
             raise ArgumentError(f"Missing {name} configuration file (option {option}).")
 
     # Check optimization mode
-    if args.save_best[1] not in ["min", "max"]:
+    if not args.no_save_best and args.save_best[1] not in ["min", "max"]:
         raise ArgumentError(f"Invalid optimization mode '{args.save_best[1]}' in --save-best")
 
     # In resume mode, specifying the output directory is optional
@@ -164,7 +170,10 @@ def check_args(args: Namespace) -> Namespace:
 
     # In full training mode (all epochs), or when the output directory is different from the checkpoint parent directory
     # (resume mode), check that the best model directory is available
-    for dir_path in [best_dir(args.output_dir), latest_dir(args.output_dir)]:
+    checkpoint_directories = [latest_dir(args.output_dir)]
+    if not args.no_save_best:
+        checkpoint_directories.append(best_dir(args.output_dir))
+    for dir_path in checkpoint_directories:
         if (
             dir_path.exists()
             and not args.overwrite
@@ -186,6 +195,35 @@ def check_args(args: Namespace) -> Namespace:
     if args.epilogue and args.resume_from is None:
         raise ArgumentError("Option --epilogue requires option -r (--resume-from)")
     return args
+
+
+def _validate_best_metric(metric: str | None, dataloaders: dict) -> None:
+    """Rejects best-checkpoint selection when its comparison is not meaningful.
+
+    Args:
+        metric (str | None): Requested best-checkpoint metric.
+        dataloaders (dict): Constructed training and validation dataloaders.
+
+    Raises:
+        ArgumentError: If the training task is multi-label or the metric does not target a training/validation set.
+    """
+    if metric is None:
+        return
+    try:
+        is_multilabel = is_multilabel_dataset(dataloaders["train_set"].dataset)
+    except TypeError:
+        is_multilabel = False
+    if is_multilabel:
+        raise ArgumentError(
+            "Best-checkpoint selection is not defined for multi-label training. Use --no-save-best instead."
+        )
+
+    dataset_name, separator, _ = metric.rpartition("/")
+    candidates = {"train_set", *DatasetManager.val_set_names(dataloaders)}
+    if not separator or dataset_name not in candidates:
+        raise ArgumentError(
+            f"Best metric {metric!r} must target one of {sorted(candidates)}. Use --no-save-best instead."
+        )
 
 
 def execute(args: Namespace) -> None:
@@ -229,8 +267,9 @@ def execute(args: Namespace) -> None:
     # By default, process all data batches and all epochs
     start_epoch = 0
     num_epochs = trainer["num_epochs"]
-    metric = args.save_best[0]
-    maximize = args.save_best[1] == "max"
+    metric = None if args.no_save_best else args.save_best[0]
+    _validate_best_metric(metric, dataloaders)
+    maximize = args.no_save_best or args.save_best[1] == "max"
     best_metric = -float("inf") if maximize else float("inf")
     seed = args.seed
 
@@ -239,12 +278,13 @@ def execute(args: Namespace) -> None:
         state = load_checkpoint(resume_dir, model=model, optimizer_mngr=optimizer_mngr)
         seed = state["seed"]
         train_info = state["stats"]
-        best_metric = train_info.get(f"best_{metric}") or train_info.get(metric)
+        if metric is not None:
+            best_metric = train_info.get(f"best_{metric}") or train_info.get(metric)
         if epilogue_only:
             start_epoch = state["epoch"] if isinstance(state["epoch"], int) else 0  # N/A when importing legacy model
         else:
             start_epoch = state["epoch"] + 1
-            if best_metric is None:
+            if metric is not None and best_metric is None:
                 raise ArgumentError(
                     f"Could not recover best model using metric {metric}: invalid --save-best option? "
                     f"Candidates are {list(train_info.keys())}"
