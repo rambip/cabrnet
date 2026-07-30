@@ -2,11 +2,20 @@ import zipfile
 from argparse import ArgumentParser, RawTextHelpFormatter
 from importlib.util import find_spec
 from pathlib import Path
+from shutil import copyfile
 
 if find_spec("zenodo_get") is None:
     raise ImportError("Model downloads require `uv sync --extra models`.")
 
 FILE_LIST = [
+    {
+        "identifier": "perch_v2",
+        "description": "Perch v2 backbone converted from the published ONNX model",
+        "type": "huggingface",
+        "repo_id": "rambip/perch_v2",
+        "file": "perch_v2.pth",
+        "dir": "trained_models",
+    },
     {
         "identifier": "audioprotopnet_5_birdset_xcl",
         "description": "AudioProtoPNet-5 pretrained on BirdSet XCL",
@@ -154,20 +163,25 @@ def main() -> None:
             if entry["file"].endswith(".zip"):
                 with zipfile.ZipFile(filepath, "r") as zip_ref:
                     zip_ref.extractall(target_path)
-        elif entry["type"] == "huggingface_safetensors":
-            import torch
-
-            if find_spec("huggingface_hub") is None or find_spec("safetensors") is None:
+        elif entry["type"] in {"huggingface", "huggingface_safetensors"}:
+            if find_spec("huggingface_hub") is None:
                 raise ImportError("Hugging Face model downloads require `uv sync --extra models`.")
 
             from huggingface_hub import hf_hub_download
-            from safetensors.torch import load_file
 
             filepath = hf_hub_download(repo_id=entry["repo_id"], filename=entry["file"])
             target_path = Path(target_path)
             target_path.mkdir(parents=True, exist_ok=True)
-            output_path = target_path / entry["output"]
-            torch.save(load_file(filepath, device="cpu"), output_path)
+            if entry["type"] == "huggingface_safetensors":
+                if find_spec("safetensors") is None:
+                    raise ImportError("Hugging Face model downloads require `uv sync --extra models`.")
+                import torch
+                from safetensors.torch import load_file
+
+                output_path = target_path / entry["output"]
+                torch.save(load_file(filepath, device="cpu"), output_path)
+            else:
+                copyfile(filepath, target_path / entry["file"])
 
 
 if __name__ == "__main__":
