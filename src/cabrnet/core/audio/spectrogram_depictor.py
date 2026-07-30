@@ -12,9 +12,8 @@ from PIL import Image
 from torch import Tensor, nn
 
 from cabrnet.archs.generic.model import CaBRNet
-from cabrnet.core.attribution.attribute import attribute_prototypes
 from cabrnet.core.attribution.prp_utils import get_cabrnet_lrp_composite_model
-from cabrnet.core.audio.attribution import attribution_to_audio
+from cabrnet.core.audio.attribution import attribution_to_audio, compute_attribution
 from cabrnet.core.audio.datasets import LabeledSpectroDataset, SpectroConfig
 from cabrnet.core.audio.noise import ColoredNoiseAugmentor
 from cabrnet.core.audio.spectrogram import SpectrogramImage, UnsqueezeChannel, get_spectrogram_depiction_transforms
@@ -22,7 +21,6 @@ from cabrnet.core.utils.data import DatasetManager
 from cabrnet.core.utils.exceptions import check_mandatory_fields
 from cabrnet.core.utils.parser import load_config
 from cabrnet.core.visualization.depictor import ProtoDepictor
-from cabrnet.core.visualization.postprocess import post_process
 from cabrnet.core.visualization.view import SUPPORTED_VIEWING_FUNCTIONS
 
 # Type alias for attribution methods
@@ -88,6 +86,7 @@ class SpectrogramDepictor(ProtoDepictor):
         view_params: dict[str, Any],
         config_file: Path | None = None,
         feature_transform: nn.Module | None = None,
+        latent_width: int | None = None,
         *args,
         **kwargs,
     ):
@@ -103,6 +102,11 @@ class SpectrogramDepictor(ProtoDepictor):
             view_params (dict[str, Any]): Rendering parameters.
             config_file (Path | None, optional): Visualization configuration path. Default: None.
             feature_transform (Module | None, optional): Model-input transform. Default: None.
+            latent_width (int | None, optional): Width of the raw (pre-resize) similarity/
+                activation grid that a resolved ``location``'s time component is expressed in
+                (e.g. a ProtoMelody ProtoNote's raw activation trace width). Forwarded to
+                ``view_fn`` so it can rescale ``location`` onto the rendered spectrogram; unused
+                when ``view_fn`` doesn't accept it. Default: None.
         """
         if attribution_params is None:
             raise ValueError("attribution_params must be provided.")
@@ -115,6 +119,7 @@ class SpectrogramDepictor(ProtoDepictor):
         self.view_fn = view_fn
         self.view_params = view_params
         self.config_file = config_file
+        self.latent_width = latent_width
         self.spectro_config = spectro_config
         self.spectro_to_img = spectro_to_img
         self.transform: nn.Module = (
@@ -190,8 +195,19 @@ class SpectrogramDepictor(ProtoDepictor):
         sim_map = np.flip(sim_map, 0)
         spectrogram_img = Image.fromarray(np.flip(spectrogram_np, 0), mode="L").convert("RGB")
 
-        # Apply viewing function, then convert to the image-tensor convention (3, H, W) in [0, 1]
-        return _image_to_tensor(self.view_fn(img=spectrogram_img, sim_map=sim_map, **self.view_params))
+        # Apply viewing function, then convert to the image-tensor convention (3, H, W) in [0, 1].
+        # Only a concretely-resolved (h, w) location can be rescaled and drawn; "max"/None
+        # requests are resolved internally by attribution and never come back out, so they're
+        # passed through as no line rather than guessed at here.
+        return _image_to_tensor(
+            self.view_fn(
+                img=spectrogram_img,
+                sim_map=sim_map,
+                location=location if isinstance(location, tuple) else None,
+                latent_width=self.latent_width,
+                **self.view_params,
+            )
+        )
 
     def save(
         self,
@@ -244,32 +260,22 @@ class SpectrogramDepictor(ProtoDepictor):
         Returns:
             Two-dimensional normalized attribution map.
         """
-        attribution_params = self.attribution_params
-        image = attribute_prototypes(
+        # Shared with SpectroAudioDepictor via compute_attribution (see cabrnet.core.audio.
+        # attribution): the raw per-channel mel-space attribution is post-processed exactly
+        # once there (collapses the channel axis, blurs, resizes, normalizes) into the final
+        # 2D (n_mels, T) importance map. forward() must NOT post_process again -- a second
+        # call would run the axis-0 collapse on the already-2D map, averaging away the
+        # frequency axis and producing horizontal-stripe artifacts.
+        return compute_attribution(
             model=self.model,
             algorithm=self.attribution_method,
-            input_tensor=complex_stft,
+            complex_stft=complex_stft,
             proto_idx=proto_idx,
-            location=location,
             device=device,
-            augmentors=[self.brown_noise_augmentor],
-            post_augmentation_transform=self.transform,
-        )
-        # 'image' is the raw per-channel mel-space attribution (C, n_mels, T). This is the
-        # ONLY post_process call: it collapses the channel axis (post_process hardcodes
-        # np.average over axis 0), blurs, resizes and normalizes, returning the final 2D
-        # (n_mels, T) importance map. forward() must NOT post_process again -- a second call
-        # would run the axis-0 collapse on the already-2D map, averaging away the frequency
-        # axis and producing horizontal-stripe artifacts. img_shape is cv2 (width, height) =
-        # (T, n_mels); the attribution is already at spectrogram resolution so this resize
-        # is a no-op, but we keep it explicit and correctly ordered.
-        return post_process(
-            array=image,
-            img_shape=(image.shape[2], image.shape[1]),  # cv2 (width=time, height=freq)
-            img_tensor=torch.tensor(image),
-            resize=True,
-            normalize=True,
-            **attribution_params,
+            augmentor=self.brown_noise_augmentor,
+            transform=self.transform,
+            location=location,
+            attribution_params=self.attribution_params,
         )
 
     @staticmethod
@@ -449,15 +455,16 @@ class SpectroAudioDepictor(ProtoDepictor):
         Returns:
             Reconstructed mono waveform.
         """
-        attribution = attribute_prototypes(
+        attribution = compute_attribution(
             model=self.model,
             algorithm=cast(AttributionMethod, self.attribution_method),
-            input_tensor=complex_stft,
+            complex_stft=complex_stft,
             proto_idx=proto_idx,
-            location=location,
             device=device,
-            augmentors=[self.brown_noise_augmentor],
-            post_augmentation_transform=self.transform,
+            augmentor=self.brown_noise_augmentor,
+            transform=self.transform,
+            location=location,
+            attribution_params=self.attribution_params,
         )
         waveform = attribution_to_audio(
             attribution=attribution,
