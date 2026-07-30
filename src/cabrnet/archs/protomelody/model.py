@@ -278,7 +278,13 @@ class ProtoMelody(CaBRNet):
                 return torch.logsumexp(s + const[None, :, None] + log_beta[None, :, None], dim=(1, 2))
 
             full_logit = class_logit(z.unsqueeze(0)).squeeze(0)
-            keep_mask = torch.ones(N, T, dtype=torch.bool, device=z.device)
+            # A zero-valued note contributes nothing to class_logit regardless of keep_mask (z *
+            # keep_mask is 0 either way), so removing one always costs exactly 0 drop -- the
+            # greedy loop below would strip every such note first regardless, since "0 drop" is
+            # always at least as good as any other candidate. Seeding keep_mask from z > 0 skips
+            # that guaranteed-first phase; the result is identical, just far cheaper for a sparse
+            # z (e.g. top-k sparse notes: only k*T of the N*T cells are ever candidates at all).
+            keep_mask = z > 0
             current_logit = full_logit
 
             while True:
