@@ -83,7 +83,7 @@ def training_loop(
     epoch_range: Iterable,
     dataloaders: dict[str, DataLoader],
     optimizer_mngr: OptimizerManager,
-    metric: str,
+    metric: str | None,
     maximize: bool,
     best_metric: float,
     num_epochs: int,
@@ -107,7 +107,7 @@ def training_loop(
         epoch_range (iterable): Range of epoch indices.
         dataloaders (dict): Dictionary of dataloaders.
         optimizer_mngr (OptimizerManager): Optimizer manager.
-        metric (str): Metric to optimize.
+        metric (str | None): Metric to optimize, or None to disable best-checkpoint selection.
         maximize (bool): Optimization mode (either maximize or minimize the chosen metric).
         best_metric (float): Current best value for the metric.
         num_epochs (int): Total number of epochs.
@@ -189,7 +189,6 @@ def training_loop(
     trained = False
 
     if list(epoch_range) and next(iter(epoch_range)) == 0:
-        config_dir = working_dir / INITIAL_DIR
         if checkpoint_frequency is not None:
             # Save initial model before training
             train_info = model.evaluate(
@@ -223,7 +222,7 @@ def training_loop(
             verbose=verbose,
         )
         # Apply scheduler
-        optimizer_mngr.scheduler_step(epoch=epoch, metric=train_info.get(metric))
+        optimizer_mngr.scheduler_step(epoch=epoch, metric=train_info.get(metric) if metric is not None else None)
 
         for val_set_name in DatasetManager.val_set_names(dataloaders):
             val_info = model.evaluate(dataloaders, val_set_name, device=device, tqdm_position=1, verbose=verbose)
@@ -237,15 +236,14 @@ def training_loop(
             model.save_debug_artifacts(output_dir=debug_dir, writer=writer, epoch=epoch)
 
         save_best_checkpoint = False
-        if train_info.get(metric) is None:
-            raise ValueError(f"Unknown training metric '{metric}'. Candidates are {list(train_info.keys())}")
-        if (maximize and best_metric < train_info[metric]) or (not maximize and best_metric > train_info[metric]):
-            best_metric = train_info[metric]
-            save_best_checkpoint = True
-            epochs_since_best = 0
-
-        # Add information regarding current best metric
-        train_info[f"best_{metric}"] = best_metric
+        if metric is not None:
+            if train_info.get(metric) is None:
+                raise ValueError(f"Unknown training metric '{metric}'. Candidates are {list(train_info.keys())}")
+            if (maximize and best_metric < train_info[metric]) or (not maximize and best_metric > train_info[metric]):
+                best_metric = train_info[metric]
+                save_best_checkpoint = True
+                epochs_since_best = 0
+            train_info[f"best_{metric}"] = best_metric
         logger.info(f"Metrics at epoch {epoch}: {metrics_to_str(train_info)}")
 
         def safe_save(output_dir: Path):
@@ -267,7 +265,7 @@ def training_loop(
             save(dir_name=Path(f"epoch_{epoch}"), epoch=epoch, optimizer=optimizer_mngr)
     writer.close()
 
-    if trained:
+    if trained and metric is not None:
         # Seek best model
         if best_dir(working_dir).is_dir():
             path_to_best = best_dir(working_dir)
