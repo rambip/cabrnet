@@ -22,6 +22,24 @@ from cabrnet.core.utils.optimizers import OptimizerManager
 from cabrnet.datasets.birdset import BirdSetSpectroDataset
 
 
+def _unwrap_feature_map(output: Tensor | dict[str, Tensor]) -> Tensor:
+    """Returns the sole configured Perch feature map.
+
+    Args:
+        output (Tensor | dict[str, Tensor]): Perch convolutional output.
+
+    Returns:
+        Perch feature map.
+    """
+    if isinstance(output, dict):
+        if len(output) != 1:
+            raise ValueError(f"Expected one configured Perch feature map, got {list(output)}.")
+        output = next(iter(output.values()))
+    if not isinstance(output, Tensor):
+        raise TypeError(f"Perch convolutional output must be a tensor, got {type(output).__name__}.")
+    return output
+
+
 class ForwardOutput(NamedTuple):
     """Outputs of :class:`ProtoMelody`.
 
@@ -143,7 +161,7 @@ class ProtoMelody(CaBRNet):
 
         if not 0 <= proto_idx < encoder.feature_dim:
             raise IndexError(f"ProtoNote index {proto_idx} is outside [0, {encoder.feature_dim}).")
-        features = convnet(x)
+        features = _unwrap_feature_map(convnet(x))
         dense = encoder.dense_codes(features)  # (B, feature_dim, T)
         return dense[:, proto_idx : proto_idx + 1].unsqueeze(2)  # (B, 1, 1, T)
 
@@ -154,14 +172,15 @@ class ProtoMelody(CaBRNet):
         output_dir: Path,
         device: str | torch.device = "cuda:0",
         verbose: bool = False,
+        num_projections: int = 3,
         **kwargs: object,
     ) -> list[dict]:
-        r"""Records, for every ProtoNote, the projection-set clip and frame where it fires strongest.
+        r"""Records each ProtoNote's strongest projection-set clips and frames.
 
         Unlike ProtoPNet-style prototypes, ProtoNotes are shared across every class (the same
         500-note vocabulary feeds every melody), so there is no per-class membership to restrict
-        comparison to: this simply tracks each note's single best ``(img_idx, t)`` location and
-        raw activation score over the whole projection set. Nothing about the model is modified --
+        comparison to: this tracks each note's strongest ``(img_idx, t)`` locations and raw
+        activation scores over the whole projection set. Nothing about the model is modified --
         this is metadata for explanation/visualization only (see ``similarity_for_prototype``,
         which the same ``(0, t)`` locations address).
 
@@ -171,11 +190,14 @@ class ProtoMelody(CaBRNet):
             output_dir (Path): Unused; kept for the generic epilogue signature.
             device (str | torch.device, optional): Device used for projection. Default: "cuda:0".
             verbose (bool, optional): Whether to display progress. Default: False.
+            num_projections (int, optional): Number of distinct clips retained per ProtoNote. Default: 3.
 
         Returns:
-            One entry per ProtoNote: ``{"proto_idx", "img_idx", "t", "score"}``.
+            Up to ``num_projections`` entries per ProtoNote, ordered by decreasing score.
         """
         del optimizer_mngr, output_dir, kwargs
+        if num_projections < 1:
+            raise ValueError("num_projections must be positive.")
         convnet = self.extractor.convnet
         if not isinstance(convnet, nn.Module):
             raise TypeError("ProtoMelody extractor convnet must be a torch module.")
@@ -193,32 +215,37 @@ class ProtoMelody(CaBRNet):
         self.eval()
         self.to(device)
         num_notes = encoder.feature_dim
-        best_score = torch.full((num_notes,), -float("inf"), device=device)
-        best_img_idx = torch.full((num_notes,), -1, dtype=torch.long)
-        best_t = torch.full((num_notes,), -1, dtype=torch.long)
+        best_score = torch.full((num_notes, num_projections), -float("inf"), device=device)
+        best_img_idx = torch.full((num_notes, num_projections), -1, dtype=torch.long, device=device)
+        best_t = torch.full((num_notes, num_projections), -1, dtype=torch.long, device=device)
 
         with torch.no_grad():
             for batch_idx, (inputs, _) in enumerate(
                 tqdm(dataloader, desc="ProtoNote projection", disable=not verbose, leave=False)
             ):
-                features = convnet(inputs.to(device))
+                features = _unwrap_feature_map(convnet(inputs.to(device)))
                 dense = encoder.dense_codes(features)  # (B, num_notes, T)
                 scores, times = dense.max(dim=2)  # (B, num_notes)
-                for sample_idx in range(dense.shape[0]):
-                    sample_position = batch_idx * batch_size + sample_idx
-                    img_idx = int(dataloader_indices[sample_position])
-                    better = scores[sample_idx] > best_score
-                    if not bool(better.any()):
-                        continue
-                    note_idx = better.nonzero(as_tuple=True)[0]
-                    best_score[note_idx] = scores[sample_idx, note_idx]
-                    best_t[note_idx] = times[sample_idx, note_idx].cpu()
-                    best_img_idx[note_idx] = img_idx
+                sample_positions = batch_idx * batch_size + torch.arange(len(scores))
+                image_indices = torch.as_tensor(dataloader_indices[sample_positions], device=device)
+                candidate_scores = torch.cat((best_score, scores.T), dim=1)
+                candidate_times = torch.cat((best_t, times.T), dim=1)
+                candidate_images = torch.cat((best_img_idx, image_indices.expand(num_notes, -1)), dim=1)
+                best_score, selected = candidate_scores.topk(num_projections, dim=1)
+                best_t = candidate_times.gather(1, selected)
+                best_img_idx = candidate_images.gather(1, selected)
 
         return [
-            {"proto_idx": n, "img_idx": int(best_img_idx[n]), "t": int(best_t[n]), "score": float(best_score[n])}
-            for n in range(num_notes)
-            if int(best_img_idx[n]) >= 0
+            {
+                "proto_idx": proto_idx,
+                "projection_rank": rank,
+                "img_idx": int(best_img_idx[proto_idx, rank]),
+                "t": int(best_t[proto_idx, rank]),
+                "score": float(best_score[proto_idx, rank]),
+            }
+            for proto_idx in range(num_notes)
+            for rank in range(num_projections)
+            if int(best_img_idx[proto_idx, rank]) >= 0
         ]
 
     def sufficient_notes(self, class_idx: int, z: Tensor, budget: float) -> tuple[Tensor, float]:
