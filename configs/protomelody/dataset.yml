@@ -39,6 +39,43 @@ train_set:
   params:
     <<: *dataset_params
     subset: [per_train, nes_train, sne_train, uhh_train, hsn_train, nbp_train, pow_train]
+    transform:
+      unsqueeze:
+        module: cabrnet.core.audio.spectrogram
+        type: Unsqueeze
+      pink_noise:
+        module: cabrnet.core.audio.noise
+        type: ColoredNoise
+        params:
+          n_fft: 1024
+          hop_length: 320
+          width: 500
+          color: pink
+          noise_ratio: 3.0
+          probability: 0.8
+      spectrogram_image:
+        module: cabrnet.core.audio.spectrogram
+        type: SpectrogramImage
+        params:
+          n_fft: 1024
+          sample_rate: 32000
+          n_bands: 128
+          f_min: 0.0
+          f_max: 16000.0
+          power: 1.0
+          frequency_scale: mel
+          mel_norm: slaney
+          magnitude_scale: log
+          amin: 1.0e-5
+          final_scaling: 0.1
+      unsqueeze_channel:
+        module: cabrnet.core.audio.spectrogram
+        type: UnsqueezeChannel
+        params:
+          size: 1
+      squeeze:
+        module: cabrnet.core.audio.spectrogram
+        type: Squeeze
   num_workers: 2
   batch_size: 16
   shuffle: true

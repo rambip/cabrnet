@@ -1,0 +1,31 @@
+_dataset_params: &dataset_params
+  root: data/BirdSet
+  n_fft: 1024
+  win_length: 640
+  center: false
+  hop_time: 0.01
+  width: 500
+
+feat_train:
+  module: cabrnet.datasets.birdset
+  name: BirdSetSpectroDataset
+  params:
+    <<: *dataset_params
+    subset: [per_train, nes_train, sne_train, uhh_train, hsn_train, nbp_train, pow_train]
+  partition: [0.0, 0.9]
+  partition_seed: 42
+  num_workers: 2
+  batch_size: 16
+  shuffle: false
+
+feat_val:
+  module: cabrnet.datasets.birdset
+  name: BirdSetSpectroDataset
+  params:
+    <<: *dataset_params
+    subset: [per_train, nes_train, sne_train, uhh_train, hsn_train, nbp_train, pow_train]
+  partition: [0.9, 1.0]
+  partition_seed: 42
+  num_workers: 2
+  batch_size: 16
+  shuffle: false

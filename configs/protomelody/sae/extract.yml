@@ -1,0 +1,12 @@
+num_passes: 1
+shard_size: 256
+
+focal_feature_extractor:
+  n_fft: 1024
+  sample_rate: 32000
+  n_bands: 128
+  hop_length: 320
+  duration: 0.25
+  width: 500
+  noise_ratio: 3.0
+  probability: 0.8

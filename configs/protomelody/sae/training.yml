@@ -1,0 +1,13 @@
+num_epochs: 30
+batch_size: 128
+num_workers: 8
+pin_memory: false
+
+optimizer:
+  lr: 0.5e-3
+  weight_decay: 0.0
+
+auxiliary_info:
+  reconstruction: cross
+  loss_coefficients:
+    auxiliary: 0.1

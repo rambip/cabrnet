@@ -1,0 +1,37 @@
+# yaml-language-server: $schema=../model-schema.json
+top_arch:
+  module: cabrnet.archs.protomelody.model
+  name: ProtoMelody
+
+extractor:
+  backbone:
+    module: cabrnet.archs.protomelody.perch_v2
+    arch: PerchModel
+    weights: trained_models/perch_v2.pth
+    in_channels: 1
+  convnet:
+    source_layer: backbone.blocks.17
+    add_on:
+      sae:
+        module: cabrnet.archs.protomelody.sae
+        type: NormalizedConceptEncoder
+        params:
+          input_dim: 136
+          freq_dim: 8
+          feature_dim: 500
+          k: 5
+
+similarity:
+  name: None
+
+classifier:
+  module: cabrnet.archs.protomelody.decision
+  name: MelodyHead
+  params:
+    num_features: 500
+    num_melody_per_class: 3
+    n_events: 1
+    t_proto: 30
+    alpha_init_scale: 0.05
+    duration_init: 4.0
+    max_duration: 5.0
