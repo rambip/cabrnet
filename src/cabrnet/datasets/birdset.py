@@ -485,7 +485,14 @@ class BirdSetSpectroDataset(LabeledSpectroDataset):
 
             events = _as_list(row.get("detected_events"))
             clusters = _as_list(row.get("event_cluster"))
+            # ebird_code_multilabel only ever carries the primary code in the raw training
+            # metadata; genuine co-occurring species live in the separate ebird_code_secondary
+            # column and must be merged in explicitly, or they are silently dropped from the
+            # extracted clip's label.
             ebird_codes = _as_list(row.get("ebird_code_multilabel"))
+            for code in _as_list(row.get("ebird_code_secondary")):
+                if code not in ebird_codes:
+                    ebird_codes.append(code)
 
             if len(events) == 0:
                 continue
