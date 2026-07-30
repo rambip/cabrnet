@@ -363,14 +363,6 @@ class SpectrogramImagePair(nn.Module):
         Returns:
             Channel-expanded views and unchanged mask.
         """
-        """Transforms paired spectrograms while preserving their mask.
-
-        Args:
-            packed (tuple[Tensor, Tensor, Tensor]): Clean view, modulated view, and mask.
-
-        Returns:
-            Transformed views and unchanged mask.
-        """
         clean, modulated, mask = packed
         return self.transform(clean), self.transform(modulated), mask
 
