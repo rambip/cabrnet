@@ -147,3 +147,13 @@ test_sets:
     num_workers: 2
     batch_size: 4
     shuffle: false
+  
+  sne:
+    module: cabrnet.datasets.birdset
+    name: BirdSetSpectroDataset
+    params:
+      <<: *birdset_params
+      subset: sne_test
+    num_workers: 2
+    batch_size: 4
+    shuffle: false
