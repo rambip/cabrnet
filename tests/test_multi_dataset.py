@@ -28,6 +28,11 @@ class TestMultiDatasetCollections(unittest.TestCase):
             sorted(DatasetManager.val_set_names(self.dataloaders)), ["val_sets/slice_a", "val_sets/slice_b"]
         )
 
+    def test_exposes_all_named_dataset_configurations(self) -> None:
+        """Uses the shared manager view for both ordinary and named collection entries."""
+        configurations = DatasetManager.get_dataset_configs(self.dataset_config)
+        self.assertEqual(sorted(configurations), ["test_set", "val_sets/slice_a", "val_sets/slice_b"])
+
     def test_declares_one_legacy_test_set(self) -> None:
         """Keeps the legacy single 'test_set' unaffected by the 'val_sets' collection."""
         self.assertEqual(DatasetManager.test_set_names(self.dataloaders), ["test_set"])

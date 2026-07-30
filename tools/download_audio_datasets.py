@@ -10,20 +10,17 @@ Usage:
 from argparse import ArgumentParser
 from pathlib import Path
 
-from cabrnet.core.utils.parser import load_config
+from cabrnet.core.utils.data import DatasetManager
 from cabrnet.datasets.birdset import BirdSetSpectroDataset
 
 _BIRDSET_URL = "https://huggingface.co/datasets/DBD-research-group/BirdSet/resolve/data"
 
 
 def _subsets_from_dataset(config_path: Path) -> tuple[Path | None, list[str]]:
-    dataset_cfg = load_config(config_path)
     roots: list[Path] = []
     subsets: list[str] = []
 
-    for split_name, split_cfg in dataset_cfg.items():
-        if not isinstance(split_cfg, dict) or str(split_name).startswith("_"):
-            continue
+    for split_cfg in DatasetManager.get_dataset_configs(config_path).values():
         if split_cfg.get("module") != "cabrnet.datasets.birdset":
             continue
         params = split_cfg.get("params", {})

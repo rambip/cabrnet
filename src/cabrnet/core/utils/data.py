@@ -240,6 +240,25 @@ class DatasetManager:
     DATASET_ALTERNATIVE = [("--dataset", DEFAULT_DATASET_CONFIG)]  # Used by CaBRNet.create_checkpoint_parser
 
     @staticmethod
+    def get_dataset_configs(config: Path | dict[str, Any]) -> dict[str, dict]:
+        r"""Returns every configured dataset under its internal loader name.
+
+        This is the shared configuration view for dataset consumers. In
+        particular, it resolves named validation and test collections.
+
+        Args:
+            config (Path | dict): Dataset configuration file or mapping.
+
+        Returns:
+            Flattened dataset configurations, excluding auxiliary YAML mappings.
+        """
+        if isinstance(config, Path):
+            config = load_config(config)
+        if not isinstance(config, dict):
+            raise TypeError(f"Dataset configuration must be a mapping, got {type(config).__name__}.")
+        return flatten_dataset_collections(config)
+
+    @staticmethod
     def create_parser(
         parser: argparse.ArgumentParser | None = None, mandatory_config: bool = False
     ) -> argparse.ArgumentParser:
