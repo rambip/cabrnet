@@ -1,0 +1,19 @@
+# Audio depictor for ProtoMelody notes: reconstructs an audible .wav clip from the
+# attribution mask (sound-from-attribution). The mel attribution mask is mapped back
+# to the linear STFT grid (InverseMelScale) before masking the complex STFT and istft.
+module: cabrnet.core.audio.spectrogram_depictor
+type: SpectroAudioDepictor
+
+attribution:
+  type: saliency
+  params:
+    num_samples: 1
+    color: pink
+    bank_size: 256
+    gaussian_ksize: 5
+
+audio:
+  params:
+    quantile: 0.98
+    blur_kernel: 3
+    blur_sigma: 1.0

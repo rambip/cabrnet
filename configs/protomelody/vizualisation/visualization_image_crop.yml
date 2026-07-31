@@ -1,0 +1,19 @@
+# Image depictor (crop variant): crops the spectrogram to the top-percentile attribution
+# region in time only, keeping the full frequency range -- pairs with an audio clip trimmed
+# to the same time window (see the notebook's third tab).
+module: cabrnet.core.audio.spectrogram_depictor
+type: SpectrogramDepictor
+
+attribution:
+  type: saliency
+  params:
+    num_samples: 1
+    color: pink
+    bank_size: 256
+    gaussian_ksize: 5
+
+view:
+  type: crop_to_percentile
+  params:
+    percentile: 0.8
+    draw_location_line: true

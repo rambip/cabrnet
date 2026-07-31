@@ -1,0 +1,19 @@
+# Image depictor (bbox variant): draws a bounding box around the top-percentile
+# attribution region on the spectrogram, instead of a heatmap overlay.
+module: cabrnet.core.audio.spectrogram_depictor
+type: SpectrogramDepictor
+
+attribution:
+  type: saliency
+  params:
+    num_samples: 1
+    color: pink
+    bank_size: 256
+    gaussian_ksize: 5
+
+view:
+  type: bbox_to_percentile
+  params:
+    percentile: 0.8
+    thickness: 2
+    draw_location_line: true
