@@ -52,7 +52,7 @@ class AudioProtoPNet(ProtoPNet):
         CaBRNet.__init__(self, extractor, classifier, **kwargs)
 
     def load_state_dict(self, state_dict: dict[str, Any], **kwargs) -> None:
-        r"""Load either a published ProtoAudio checkpoint or a regular state dict.
+        r"""Loads either a published ProtoAudio checkpoint or a regular state dict.
 
         Args:
             state_dict (dict[str, Any]): State dictionary to load.
@@ -66,7 +66,7 @@ class AudioProtoPNet(ProtoPNet):
         nn.Module.load_state_dict(self, state_dict, **kwargs)
 
     def forward(self, inputs: torch.Tensor, **kwargs) -> tuple[torch.Tensor, torch.Tensor]:
-        r"""Return class logits and prototype distances for ``inputs``.
+        r"""Returns class logits and prototype distances for ``inputs``.
 
         Args:
             inputs (Tensor): Preprocessed spectrogram batch.
@@ -81,7 +81,7 @@ class AudioProtoPNet(ProtoPNet):
         return self.classifier.last_layer(max_similarities), 1 - max_similarities
 
     def loss(self, model_output: Any, label: torch.Tensor, **kwargs) -> tuple[torch.Tensor, dict[str, float]]:
-        r"""Compute BCE evaluation loss, not the original asymmetric training loss.
+        r"""Computes BCE evaluation loss, not the original asymmetric training loss.
 
         Args:
             model_output (Any): Model logits and prototype distances.
@@ -104,7 +104,7 @@ class AudioProtoPNet(ProtoPNet):
         verbose: bool = False,
         **kwargs,
     ) -> list[dict]:
-        r"""Record each published prototype's strongest projection patch.
+        r"""Records each published prototype's strongest projection patch.
 
         Published AudioProtoPNet weights are already projected. Unlike ProtoPNet's
         training epilogue, this only writes projection metadata and never updates
@@ -121,7 +121,6 @@ class AudioProtoPNet(ProtoPNet):
             Projection information for every prototype.
             **kwargs: Unused compatibility options.
         """
-        del optimizer_mngr, output_dir, kwargs
         return self.project(
             dataloader=dataloaders["projection_set"],
             device=device,
@@ -138,7 +137,7 @@ class AudioProtoPNet(ProtoPNet):
         update_prototypes: bool = True,
         duplicate_strategy: str = "IGNORE",
     ) -> list[dict]:
-        r"""Project using positive multi-label membership without full-class convolution.
+        r"""Projects using positive multi-label membership without full-class convolution.
 
         Only the prototypes associated with labels present in the current batch
         are compared. This is equivalent to generic class-constrained projection,
@@ -225,7 +224,7 @@ class AudioProtoPNet(ProtoPNet):
         verbose: bool = False,
         **kwargs,
     ) -> dict[str, float]:
-        r"""Evaluate one BirdSet split using multi-label metrics.
+        r"""Evaluates one BirdSet split using multi-label metrics.
 
         Args:
             dataloaders (dict[str, DataLoader]): Mapping of evaluation dataloaders.
@@ -300,7 +299,7 @@ class AudioProtoPNet(ProtoPNet):
         target: int | None = None,
         **kwargs,
     ) -> list[tuple[int, float, bool]]:
-        r"""Explain one selected AudioProtoPNet output class.
+        r"""Explains one selected AudioProtoPNet output class.
 
         Args:
             img (Tensor): Complex STFT of the selected sample.
@@ -409,7 +408,7 @@ class AudioProtoPNet(ProtoPNet):
         output_format: str = "pdf",
         **kwargs,
     ) -> None:
-        r"""Reject global graphs, which are not meaningful for the XCL classifier.
+        r"""Rejects global graphs, which are not meaningful for the XCL classifier.
 
         Args:
             prototype_dir (Path): Directory containing prototype depictions.
@@ -424,7 +423,7 @@ class AudioProtoPNet(ProtoPNet):
         )
 
     def check_analysis_support(self, analysis: str) -> None:
-        r"""Reject analysis modes that require image-space perturbations or masks.
+        r"""Rejects analysis modes that require image-space perturbations or masks.
 
         Args:
             analysis (str): Analysis mode to validate.
