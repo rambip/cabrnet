@@ -5,11 +5,11 @@ from typing import Any
 import numpy as np
 from torch import Tensor, nn
 
-from cabrnet.archs.generic.decision import CaBRNetClassifier
+from cabrnet.archs.protopnet.decision import ProtoPNetClassifier
 from cabrnet.core.utils.prototypes import DisjointLinearClassifier, init_prototypes
 
 
-class AudioProtoPNetClassifier(CaBRNetClassifier):
+class AudioProtoPNetClassifier(ProtoPNetClassifier):
     r"""Same as ProtoPNetClassifier, with fixed disjoint class assignments.
 
     Attributes:
