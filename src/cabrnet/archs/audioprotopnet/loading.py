@@ -1,10 +1,6 @@
 """Translation and loading of published AudioProtoPNet checkpoints.
 
-This file was entirely written by chatGPT 5.6 using codex, and not reviewed.
-I take the entire responsability of the errors that may exist in this code.
-
-I checked that the predictions of the original model and of the converted CaBRNet model match. It is indeed the case for most inputs,
-and it is more likely due to a different normalization in the classification head than to an error in the translation of the backbone.
+This file was in part written by chatGPT 5.6 using codex and was subsequently checked.
 """
 
 from typing import TYPE_CHECKING, Any
