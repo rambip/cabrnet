@@ -42,77 +42,8 @@ class EvaluationResult(NamedTuple):
     """
 
     stats: dict[str, float]
-    logits: Tensor | None = None
-    labels: Tensor | None = None
-
-    @property
-    def num_inputs(self) -> int:
-        r"""Returns the number of collected predictions.
-
-        Returns:
-            Number of collected predictions, or zero when predictions were not collected.
-        """
-        return 0 if self.labels is None else len(self.labels)
-
-
-class EvaluationResult(NamedTuple):
-    r"""Results collected while evaluating a dataset.
-
-    Attributes:
-        stats: Batch statistics, averaged over all samples in the dataset.
-        logits: Prediction logits for all samples when requested, otherwise None.
-        labels: Targets for all samples when prediction collection is requested, otherwise None.
-    """
-
-    stats: dict[str, float]
-    logits: Tensor | None = None
-    labels: Tensor | None = None
-
-    @property
-    def num_inputs(self) -> int:
-        r"""Returns the number of collected predictions.
-
-        Returns:
-            Number of collected predictions, or zero when predictions were not collected.
-        """
-        return 0 if self.labels is None else len(self.labels)
-
-
-class EvaluationResult(NamedTuple):
-    r"""Results collected while evaluating a dataset.
-
-    Attributes:
-        stats: Batch statistics, averaged over all samples in the dataset.
-        logits: Prediction logits for all samples when requested, otherwise None.
-        labels: Targets for all samples when prediction collection is requested, otherwise None.
-    """
-
-    stats: dict[str, float]
-    logits: Tensor | None = None
-    labels: Tensor | None = None
-
-    @property
-    def num_inputs(self) -> int:
-        r"""Returns the number of collected predictions.
-
-        Returns:
-            Number of collected predictions, or zero when predictions were not collected.
-        """
-        return 0 if self.labels is None else len(self.labels)
-
-
-class EvaluationResult(NamedTuple):
-    r"""Results collected while evaluating a dataset.
-
-    Attributes:
-        stats: Batch statistics, averaged over all samples in the dataset.
-        logits: Prediction logits for all samples when requested, otherwise None.
-        labels: Targets for all samples when prediction collection is requested, otherwise None.
-    """
-
-    stats: dict[str, float]
-    logits: Tensor | None = None
-    labels: Tensor | None = None
+    logits: None | Tensor = None
+    labels: None | Tensor = None
 
     @property
     def num_inputs(self) -> int:
@@ -125,7 +56,7 @@ class EvaluationResult(NamedTuple):
 
 
 def _prototype_membership(labels: Tensor, num_classes: int, prototype_class_map: np.ndarray) -> Tensor:
-    r"""Return whether each sample has at least one class associated with each prototype.
+    r"""Calculates the prototypes relevant for each sample.
 
     This logic is used for multilabel projection.
 
@@ -272,7 +203,7 @@ class CaBRNet(nn.Module):
         return self.classifier.similarities(x, **kwargs)
 
     def similarity_for_prototype(self, x: Tensor, proto_idx: int, **kwargs) -> Tensor:
-        r"""Return the spatial similarity map for one prototype without evaluating the others.
+        r"""Returns the spatial similarity map for one prototype without evaluating the others.
 
         Args:
             x (Tensor): Input batch.
@@ -281,7 +212,6 @@ class CaBRNet(nn.Module):
         Returns:
             Similarity tensor shaped ``(batch, 1, height, width)``.
 
-        Returns:
         Raises:
             IndexError: If ``proto_idx`` does not identify a prototype in this model.
         """
@@ -313,7 +243,7 @@ class CaBRNet(nn.Module):
         return self.classifier.num_prototypes
 
     def prototype_is_active(self, proto_idx: int) -> bool:
-        r"""Is the prototype *proto_idx* active or disabled?
+        r"""Indicates if the prototype *proto_idx* is active or disabled.
 
         Args:
             proto_idx (int): Prototype index.
@@ -325,7 +255,7 @@ class CaBRNet(nn.Module):
 
     @property
     def prototype_class_mapping(self) -> np.ndarray:
-        r"""Mapping between prototypes and classes.
+        r"""Returns the mapping between prototypes and classes.
 
         Returns:
             Binary array of shape (P, C).
@@ -566,7 +496,7 @@ class CaBRNet(nn.Module):
         return args
 
     def export_arch(self, output_dir: Path):
-        """Export model information (other than state dictionary).
+        """Exports model information (other than state dictionary).
 
         Args:
             output_dir (Path): Output directory.
@@ -574,7 +504,7 @@ class CaBRNet(nn.Module):
         self.classifier.export_arch(output_dir=output_dir)
 
     def import_arch(self, config_dir: Path):
-        """Import model information (other than state dictionary).
+        """Imports model information (other than state dictionary).
 
         Args:
             config_dir (Path): Path to configuration directory.
@@ -1104,7 +1034,9 @@ class CaBRNet(nn.Module):
 
         stats = {key: value / nb_inputs for key, value in stats.items()}
         if collect_predictions and logits:
-            return EvaluationResult(stats=stats, logits=torch.cat(logits), labels=torch.cat(labels))
+            # This implementation is not very pretty but it satisfies my type checker.
+            ls: Tensor = torch.cat(logits)
+            return EvaluationResult(stats=stats, logits=ls, labels=torch.cat(labels))
         return EvaluationResult(stats=stats)
 
     def evaluate(
