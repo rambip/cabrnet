@@ -522,17 +522,15 @@ class ProtoPNet(CaBRNet):
             # Perform inference and get minimum distance to each prototype
             prediction, min_distances = self.forward(img_tensor)
             if target is None:
-                class_idx = torch.argmax(prediction, dim=1)[0]
+                target = int(torch.argmax(prediction, dim=1)[0].item())
             elif not 0 <= target < self.classifier.num_classes:
                 raise ValueError(f"Target class must be in [0, {self.classifier.num_classes}), got {target}.")
-            else:
-                class_idx = torch.tensor(target, device=prediction.device)
             min_distances = min_distances[0]
 
             # Ignore distances to pruned/non-class specific prototypes
             for proto_idx in range(self.num_prototypes):
                 if not self.classifier.prototype_is_active(proto_idx) or (
-                    class_specific and self.classifier.proto_class_map[proto_idx, class_idx] == 0
+                    class_specific and self.classifier.proto_class_map[proto_idx, target] == 0
                 ):
                     min_distances[proto_idx] = float("inf")
 
@@ -572,11 +570,11 @@ class ProtoPNet(CaBRNet):
                         prototype_img_path=prototype_image_path,
                         test_patch_img_path=patch_image_path,
                         label=f"Prototype {proto_idx}\n(class {prototype_class_idx}, score: {score:.2f})",
-                        font_color="black" if class_idx == prototype_class_idx else "red",
+                        font_color="black" if target == prototype_class_idx else "red",
                     )
                 # "Disable" prototype from search
                 min_distances[proto_idx] = float("inf")
-            explanation.add_prediction(int(class_idx.item()))
+            explanation.add_prediction(target)
             if not disable_rendering:
                 explanation.render(output_format=output_format)
             return most_relevant_prototypes
