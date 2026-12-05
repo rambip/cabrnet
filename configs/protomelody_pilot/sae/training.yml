@@ -11,3 +11,6 @@ auxiliary_info:
   reconstruction: cross
   loss_coefficients:
     auxiliary: 0.1
+
+# Keep the whole feature cache in RAM (~2.4 GB for the pilot): lazy shard loading thrashes under shuffle.
+cache_in_memory: true

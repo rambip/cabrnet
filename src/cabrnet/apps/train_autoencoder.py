@@ -200,14 +200,14 @@ def execute(args: Namespace) -> None:
     model = CaBRNet.build_from_config(config_dir / "model_arch.yml").to(args.device)
     head = _autoencoder(model)
     train_loader = DataLoader(
-        FeatureCacheDataset(args.input_dir / "feat_train"),
+        FeatureCacheDataset(args.input_dir / "feat_train", in_memory=config.get("cache_in_memory", False)),
         batch_size=config["batch_size"],
         shuffle=True,
         num_workers=config.get("num_workers", 0),
         pin_memory=config.get("pin_memory", False),
     )
     val_loader = DataLoader(
-        FeatureCacheDataset(args.input_dir / "feat_val"),
+        FeatureCacheDataset(args.input_dir / "feat_val", in_memory=config.get("cache_in_memory", False)),
         batch_size=config["batch_size"],
         shuffle=False,
         num_workers=config.get("num_workers", 0),

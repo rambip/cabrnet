@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from pathlib import Path
 from typing import Any
 
@@ -21,11 +22,13 @@ class FeatureCacheDataset(Dataset[tuple[tuple[Tensor, ...], Tensor]]):
         offsets (list[int]): Cumulative sample counts at shard boundaries.
     """
 
-    def __init__(self, directory: Path) -> None:
+    def __init__(self, directory: Path, in_memory: bool = False) -> None:
         """Initializes the cache dataset.
 
         Args:
             directory (Path): Directory containing ``shard-*.pt`` files.
+            in_memory (bool, optional): Keep every shard in memory. Lazy mode only caches the last shard,
+                so shuffled access reloads a shard for almost every sample. Default: False.
         """
         self.shards = sorted(directory.glob("shard-*.pt"))
         if not self.shards:
@@ -33,10 +36,13 @@ class FeatureCacheDataset(Dataset[tuple[tuple[Tensor, ...], Tensor]]):
         self.offsets = [0]
         self._active_shard_index: int | None = None
         self._active_payload: dict[str, Any] | None = None
+        self._payloads: list[dict[str, Any]] | None = [] if in_memory else None
         for path in self.shards:
             payload = torch.load(path, map_location="cpu", weights_only=True)
             self._validate_payload(payload, path)
             self.offsets.append(self.offsets[-1] + payload["labels"].shape[0])
+            if self._payloads is not None:
+                self._payloads.append(payload)
 
     @staticmethod
     def _validate_payload(payload: object, path: Path) -> None:
@@ -73,7 +79,11 @@ class FeatureCacheDataset(Dataset[tuple[tuple[Tensor, ...], Tensor]]):
         """
         if not 0 <= index < len(self):
             raise IndexError(index)
-        shard_index = next(i - 1 for i, offset in enumerate(self.offsets) if offset > index)
+        shard_index = bisect_right(self.offsets, index) - 1
+        if self._payloads is not None:
+            payload = self._payloads[shard_index]
+            local_index = index - self.offsets[shard_index]
+            return tuple(component[local_index] for component in payload["inputs"]), payload["labels"][local_index]
         if self._active_shard_index != shard_index:
             payload = torch.load(self.shards[shard_index], map_location="cpu", weights_only=True)
             self._validate_payload(payload, self.shards[shard_index])
