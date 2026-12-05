@@ -1,0 +1,126 @@
+{
+  "hsn_train": {
+    "labels": {
+      "n_clips": 30540.0,
+      "n_labelled": 30540.0,
+      "acc/top1": 0.8985919952392578,
+      "auroc/macro": 0.9649853042381525,
+      "cmap": 0.8263266728613713,
+      "n_classes": 21.0
+    },
+    "distill": {
+      "n_clips": 30540.0,
+      "n_labelled": 30540.0,
+      "acc/top1": 0.7937131524085999,
+      "auroc/macro": 0.8719271181394076,
+      "cmap": 0.536154545994886,
+      "n_classes": 21.0
+    },
+    "perch_v2": {
+      "n_clips": 30540.0,
+      "n_labelled": 30540.0,
+      "acc/top1": 0.89833003282547,
+      "auroc/macro": 0.9107422567738246,
+      "cmap": 0.7281819806947745,
+      "n_classes": 21.0
+    },
+    "distillation": {
+      "distill_floor": 169.99374389648438,
+      "distill_bce/labels": 4753.76123046875,
+      "distill_bce/distill": 179.3785858154297
+    }
+  },
+  "uhh_train": {
+    "labels": {
+      "n_clips": 19551.0,
+      "n_labelled": 19551.0,
+      "acc/top1": 0.9481356739997864,
+      "auroc/macro": 0.9905876554291262,
+      "cmap": 0.8502276349148837,
+      "n_classes": 26.0
+    },
+    "distill": {
+      "n_clips": 19551.0,
+      "n_labelled": 19551.0,
+      "acc/top1": 0.8416960835456848,
+      "auroc/macro": 0.9227294746046503,
+      "cmap": 0.5004094682463046,
+      "n_classes": 26.0
+    },
+    "perch_v2": {
+      "n_clips": 19551.0,
+      "n_labelled": 19551.0,
+      "acc/top1": 0.9324331283569336,
+      "auroc/macro": 0.9379668566103067,
+      "cmap": 0.6995164908348307,
+      "n_classes": 26.0
+    },
+    "distillation": {
+      "distill_floor": 175.18910217285156,
+      "distill_bce/labels": 4900.109375,
+      "distill_bce/distill": 185.6538848876953
+    }
+  },
+  "hsn_test": {
+    "labels": {
+      "n_clips": 12000.0,
+      "n_labelled": 5377.0,
+      "acc/top1": 0.500464916229248,
+      "auroc/macro": 0.741512489854618,
+      "cmap": 0.2770804890834495,
+      "n_classes": 21.0
+    },
+    "distill": {
+      "n_clips": 12000.0,
+      "n_labelled": 5377.0,
+      "acc/top1": 0.36265575885772705,
+      "auroc/macro": 0.8580478672067945,
+      "cmap": 0.3295399630785679,
+      "n_classes": 21.0
+    },
+    "perch_v2": {
+      "n_clips": 12000.0,
+      "n_labelled": 5377.0,
+      "acc/top1": 0.642551600933075,
+      "auroc/macro": 0.9032216612819604,
+      "cmap": 0.505715266691996,
+      "n_classes": 21.0
+    },
+    "distillation": {
+      "distill_floor": 182.81204223632812,
+      "distill_bce/labels": 4512.80908203125,
+      "distill_bce/distill": 192.54429626464844
+    }
+  },
+  "uhh_test": {
+    "labels": {
+      "n_clips": 36637.0,
+      "n_labelled": 26066.0,
+      "acc/top1": 0.3989488184452057,
+      "auroc/macro": 0.7760736097819628,
+      "cmap": 0.1901764919545968,
+      "n_classes": 27.0
+    },
+    "distill": {
+      "n_clips": 36637.0,
+      "n_labelled": 26066.0,
+      "acc/top1": 0.29812783002853394,
+      "auroc/macro": 0.8872724891859685,
+      "cmap": 0.2566160873655743,
+      "n_classes": 27.0
+    },
+    "perch_v2": {
+      "n_clips": 36637.0,
+      "n_labelled": 26066.0,
+      "acc/top1": 0.5729302763938904,
+      "auroc/macro": 0.8794924781020831,
+      "cmap": 0.3731807607980376,
+      "n_classes": 27.0
+    },
+    "distillation": {
+      "distill_floor": 178.17269897460938,
+      "distill_bce/labels": 4793.306640625,
+      "distill_bce/distill": 190.76731872558594
+    }
+  }
+}
