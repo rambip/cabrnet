@@ -75,6 +75,43 @@ def perch_indices_for_xcl(xcl_indices: Tensor, ebird_classes_csv: Path) -> Tenso
     return torch.tensor([perch_index[code] for code in wanted], dtype=torch.long)
 
 
+class RestrictedPerchTeacher(nn.Module):
+    """Frozen Perch v2 computing logits only for a subset of its output classes.
+
+    About 80% of Perch v2's cost is its prototype classifier (14,795 classes x 4 prototypes, compared
+    at every spatial position). Keeping only the needed classes gives exactly the same logits for
+    them at a fraction of the cost (see ``perch_v2.ProtoPNetHead.forward``).
+    """
+
+    def __init__(self, perch: PerchModel, class_indices: Tensor) -> None:
+        """Slices the classifier of a loaded Perch v2 model.
+
+        Args:
+            perch (PerchModel): Loaded Perch v2 model.
+            class_indices (Tensor): Perch output indices to keep.
+        """
+        super().__init__()
+        self.backbone = perch.backbone
+        head = perch.classifier
+        self.prototypes = nn.Parameter(head.prototypes.detach()[class_indices].clone())
+        self.kernel = nn.Parameter(head.kernel.detach()[class_indices].clone())
+        self.bias = nn.Parameter(head.bias.detach()[class_indices].clone())
+
+    def forward(self, x: Tensor) -> Tensor:
+        """Same computation as PerchModel.forward, on the kept classes only.
+
+        Args:
+            x (Tensor): Input spectrograms ``(B, 1, F, T)``.
+
+        Returns:
+            Logits ``(B, len(class_indices))``.
+        """
+        embedding = self.backbone(x)
+        normalized_embedding = embedding / (embedding.norm(dim=1, keepdim=True) + 1e-5)
+        similarities = torch.einsum("bdhw,cdp->bhwcp", normalized_embedding, self.prototypes).amax(dim=(1, 2))
+        return (similarities * self.kernel.clamp_min(0)).sum(dim=-1) + self.bias
+
+
 class ProtoMelodyPerchDistill(ProtoMelody):
     """ProtoMelody whose classification loss imitates a frozen Perch v2 teacher."""
 
@@ -91,16 +128,13 @@ class ProtoMelodyPerchDistill(ProtoMelody):
         super().__init__(extractor, classifier, compatibility_mode=compatibility_mode)
         weights = Path(os.environ.get(PERCH_WEIGHTS_ENV, _DEFAULT_PERCH_WEIGHTS))
         ebird_csv = Path(os.environ.get(PERCH_EBIRD_CLASSES_ENV, _DEFAULT_PERCH_EBIRD_CLASSES))
-        teacher = PerchModel()
-        teacher.load_state_dict(torch.load(weights, map_location="cpu", weights_only=True))
-        teacher.eval().requires_grad_(False)
+        perch = PerchModel()
+        perch.load_state_dict(torch.load(weights, map_location="cpu", weights_only=True))
+        perch_indices = perch_indices_for_xcl(self.classifier.active_class_indices.cpu(), ebird_csv)
+        teacher = RestrictedPerchTeacher(perch, perch_indices).eval().requires_grad_(False)
         # Bypass nn.Module registration: not in state_dict(), parameters() or the optimizer.
         object.__setattr__(self, "_teacher", teacher)
-        self.register_buffer(
-            "perch_indices",
-            perch_indices_for_xcl(self.classifier.active_class_indices.cpu(), ebird_csv),
-            persistent=False,
-        )
+        self.register_buffer("perch_indices", perch_indices, persistent=False)
 
     def teacher_logits(self, x: Tensor) -> Tensor:
         """Returns frozen Perch v2 logits on the student's active classes.
@@ -111,11 +145,11 @@ class ProtoMelodyPerchDistill(ProtoMelody):
         Returns:
             Teacher logits ``(B, A)``.
         """
-        teacher: PerchModel = self._teacher  # type: ignore[assignment]
+        teacher: RestrictedPerchTeacher = self._teacher  # type: ignore[assignment]
         if next(teacher.parameters()).device != x.device:
             teacher.to(x.device)
         with torch.no_grad():
-            return teacher(x).index_select(1, self.perch_indices)
+            return teacher(x)
 
     def forward(self, x: Tensor, **kwargs: object) -> DistillForwardOutput:
         """Computes student outputs and the teacher logits for the same input.
