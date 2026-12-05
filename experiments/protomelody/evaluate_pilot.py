@@ -58,6 +58,20 @@ def metrics(logits: Tensor, labels: Tensor) -> dict[str, float]:
     return out
 
 
+def distillation_stats(student: dict[str, Tensor], teacher: Tensor) -> dict[str, float]:
+    """Mean per-clip BCE of each student against sigmoid(teacher), and its floor (target entropy).
+
+    Both are summed over the active classes, as in ProtoMelodyPerchDistill.loss.
+    """
+    target = teacher.sigmoid()
+    floor = torch.nn.functional.binary_cross_entropy(target, target, reduction="none").sum(1).mean()
+    out = {"distill_floor": float(floor)}
+    for name, logits in student.items():
+        bce = torch.nn.functional.binary_cross_entropy_with_logits(logits, target, reduction="none").sum(1).mean()
+        out[f"distill_bce/{name}"] = float(bce)
+    return out
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", action="append", default=[], metavar="NAME=CHECKPOINT_DIR")
@@ -80,6 +94,7 @@ def main() -> None:
     for spec in args.model:
         name, path = spec.split("=", 1)
         heads[name] = load_head(Path(path), args.device)
+    active = next(iter(heads.values())).classifier.active_class_indices.cpu() if heads else None
     perch = None
     if not args.no_perch:
         perch = PerchModel()
@@ -101,17 +116,31 @@ def main() -> None:
             dataset, batch_size=args.batch_size, num_workers=args.workers, pin_memory=True
         )
         logits: dict[str, list[Tensor]] = {name: [] for name in [*heads, *(["perch_v2"] if perch else [])]}
+        active_logits: dict[str, list[Tensor]] = {name: [] for name in [*heads, *(["perch_v2"] if perch else [])]}
+        perch_active = (
+            perch_indices_for_xcl(active, args.perch_ebird_classes).to(args.device)
+            if perch is not None and active is not None else None
+        )
         labels: list[Tensor] = []
         with torch.inference_mode():
             for x, y in tqdm(loader, desc=subset, mininterval=30):
                 x = x.to(args.device, non_blocking=True)
                 for name, head in heads.items():
-                    logits[name].append(head(x).logits.index_select(1, classes.to(args.device)).float().cpu())
+                    out = head(x).logits
+                    logits[name].append(out.index_select(1, classes.to(args.device)).float().cpu())
+                    active_logits[name].append(out.index_select(1, active.to(args.device)).float().cpu())
                 if perch is not None:
-                    logits["perch_v2"].append(perch(x).index_select(1, perch_classes).float().cpu())
+                    out = perch(x)
+                    logits["perch_v2"].append(out.index_select(1, perch_classes).float().cpu())
+                    if perch_active is not None:
+                        active_logits["perch_v2"].append(out.index_select(1, perch_active).float().cpu())
                 labels.append(y.index_select(1, classes))
         y_all = torch.cat(labels)
         results[subset] = {name: metrics(torch.cat(chunks), y_all) for name, chunks in logits.items()}
+        if perch_active is not None:
+            teacher = torch.cat(active_logits["perch_v2"])
+            students = {name: torch.cat(active_logits[name]) for name in heads}
+            results[subset]["distillation"] = distillation_stats(students, teacher)
         for name, stats in results[subset].items():
             print(json.dumps({"subset": subset, "model": name, **stats}), flush=True)
 
