@@ -1,0 +1,40 @@
+# The classifier is initialized but never trained in this stage. It is included
+# so the exported SAE checkpoint is a complete ProtoMelody state dict.
+top_arch:
+  module: cabrnet.archs.protomelody.model
+  name: ProtoMelody
+
+extractor:
+  backbone:
+    module: cabrnet.archs.protomelody.perch_v2
+    arch: PerchModel
+    weights: trained_models/perch_v2.pth
+    in_channels: 1
+  convnet:
+    source_layer: backbone.blocks.17
+    add_on:
+      sae:
+        module: cabrnet.archs.protomelody.sae
+        type: ConceptAutoencoderHead
+        params:
+          input_dim: 136
+          freq_dim: 8
+          feature_dim: 500
+          k: 5
+          k_aux: 50
+
+similarity:
+  name: None
+
+classifier:
+  # not used for sae training
+  module: cabrnet.archs.protomelody.decision
+  name: MelodyHead
+  params:
+    num_features: 500
+    num_melody_per_class: 3
+    n_events: 3
+    t_proto: 20
+    alpha_init_scale: 0.05
+    duration_init: 4.0
+    max_duration: 5.0

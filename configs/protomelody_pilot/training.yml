@@ -1,0 +1,40 @@
+param_groups:
+  class_bias: [classifier.bias]
+  extractor: [extractor]
+  classifier:
+    include: [classifier]
+    exclude: [classifier.bias]
+
+optimizers:
+  warmup:
+    type: Adam
+    groups:
+      class_bias:
+        lr: 0.1
+        weight_decay_rate: 0.0
+  main:
+    type: Adam
+    groups:
+      classifier:
+        lr: 0.01
+        weight_decay_rate: 0.0001
+      class_bias:
+        lr: 0.01
+        weight_decay_rate: 0.0001
+
+auxiliary_info:
+  loss_coefficients:
+    classification: 1.0
+    l1: 0.01
+
+num_epochs: 30
+
+periods:
+  warmup:
+    num_epochs: 1
+    optimizers: warmup
+    freeze: [extractor, classifier]
+  main:
+    num_epochs: 29
+    optimizers: main
+    freeze: [extractor]
